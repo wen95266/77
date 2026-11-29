@@ -43,6 +43,7 @@ export const SHISANSHUI_AUDIO_MAP: Record<string, string> = {
   '三顺子': '/audio/three_straights.mp3',
   '三副顺子': '/audio/three_straights.mp3',
   'three_straights': '/audio/three_straights.mp3',
+  '一条清龙': '/audio/supreme_dragon.mp3',
   '至尊青龙': '/audio/supreme_dragon.mp3',
   '清一色一条龙': '/audio/supreme_dragon.mp3',
   'supreme_dragon': '/audio/supreme_dragon.mp3',
@@ -53,8 +54,10 @@ export const SHISANSHUI_AUDIO_MAP: Record<string, string> = {
   '炸弹铁支': '/audio/tiezhi.mp3',
   'tiezhi': '/audio/tiezhi.mp3',
   '六对半': '/audio/six_and_half_pairs.mp3',
+  '五对三条': '/audio/six_and_half_pairs.mp3',
   '六对半特殊牌型': '/audio/six_and_half_pairs.mp3',
   'six_and_half_pairs': '/audio/six_and_half_pairs.mp3',
+  'five_pairs_one_triplet': '/audio/six_and_half_pairs.mp3',
   '五同': '/audio/five_of_a_kind.mp3',
   'five_of_a_kind': '/audio/five_of_a_kind.mp3',
 

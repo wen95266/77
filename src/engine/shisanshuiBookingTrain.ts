@@ -18,7 +18,6 @@ import {
   SSSCard,
   autoArrangeThirteen,
   compareTwoPlayers,
-  detectSpecialHand,
   evaluate3CardTier,
   evaluate5CardTier,
   SpecialHandResult,
@@ -569,7 +568,13 @@ export function settleSingleTable(
         tail: oppArrangement.tail,
       },
       idx + 1,
-      oppName
+      oppName,
+      {
+        myUseSpecial: Boolean(table.playerHand?.specialHand),
+        mySpecialOverride: table.playerHand?.specialHand || null,
+        oppUseSpecial: Boolean(oppArrangement.specialHand),
+        oppSpecialOverride: oppArrangement.specialHand || null,
+      }
     );
 
     breakdowns.push(vsResult);

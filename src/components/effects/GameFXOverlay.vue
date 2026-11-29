@@ -40,7 +40,7 @@
       </div>
     </div>
 
-    <!-- 3. 🐉 十三水至尊青龙 3D 特效 -->
+    <!-- 3. 🐉 十三水一条清龙 3D 特效 -->
     <div
       v-if="activeEffect === 'supreme_dragon'"
       class="absolute inset-0 flex items-center justify-center overflow-hidden"
@@ -48,7 +48,7 @@
       <div class="airplane-fly-anim flex items-center gap-3">
         <span class="text-6xl filter drop-shadow-[0_0_25px_rgba(59,130,246,0.8)]">🐉</span>
         <div class="text-2xl sm:text-4xl font-black font-serif-title text-transparent bg-clip-text bg-gradient-to-r from-blue-200 via-cyan-300 to-white filter drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
-          至尊青龙 · 通关横扫！
+          一条清龙 · 通关横扫！
         </div>
       </div>
     </div>

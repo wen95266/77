@@ -8,9 +8,9 @@
  * 5. 道数牌型计分：头道冲三(3水)、中道葫芦(2水)、中道铁支(8水)、中道同花顺与五同(10水)、尾道铁支(4水)、尾道同花顺与五同(5水)、其他普通胜出(1水)
  * 6. 花色压制层级：黑桃(♠) > 红桃(♥) > 梅花(♣) > 方块(♦)
  * 7. 顺子大小层级：10-J-Q-K-A (至尊顺最大) > A-2-3-4-5 (次大顺) > 9-10-J-Q-K > ... > 2-3-4-5-6 (最小顺)
- * 8. 全套特殊牌型检测与推荐阵型 (至尊青龙+36水、一条龙+26水、十二皇族+24水、三同花顺+20水、三铁支+16水、三同花/三顺子带双同花顺+16水、五对三条带双四条+15水、六对半带双四条+14水、五对三条带四条+12水、三同花/三顺子带同花顺+11水、六对半带四条+10水、五对三条+8水、六对半/三同花/三顺子+6水)
- * 7. 高性能全排列组合数学一键最优求解器 (Auto-Arrange Optimizer)，毫秒级剪枝，100% 杜绝倒水相公，最大化期望水数与喜水
- * 8. 两两对战全维度比水、打枪翻倍 (2x)、全垒打通关全场再翻倍 (2x)、相公倒水惩罚
+ * 8. 特殊牌型精简与计分：一条清龙(+52分)、一条龙(+26分)、三同花(+6分)、三顺子(+6分)、六对半含五对三条(+6分)
+ * 9. 高性能全排列组合数学一键最优求解器 (Auto-Arrange Optimizer)，毫秒级剪枝，100% 杜绝倒水相公，最大化期望水数与喜水
+ * 10. 两两对战全维度比水、打枪翻倍 (2x)、全垒打通关全场再翻倍 (2x)、相公倒水惩罚（支持免摆 vs 放弃免摆常规比水）
  */
 
 export interface SSSCard {
@@ -43,15 +43,12 @@ export interface EvaluatedTier {
 }
 
 export type SpecialHandType =
-  | 'supreme_dragon' // 至尊青龙 (36水)
-  | 'dragon' // 一条龙 (26水)
-  | 'twelve_royals' // 十二皇族 (24水)
-  | 'three_straight_flushes' // 三同花顺 (20水)
-  | 'three_quads' // 三分天下/三铁支 (16水)
-  | 'five_pairs_one_triplet' // 五对三条 (8水；带四条12水；带双四条15水)
-  | 'six_and_half_pairs' // 六对半 (6水；带四条10水；带双四条14水)
-  | 'three_flushes' // 三同花 (6水；带同花顺11水；带双同花顺16水)
-  | 'three_straights'; // 三顺子 (6水；带同花顺11水；带双同花顺16水)
+  | 'supreme_dragon' // 一条清龙 (52分)
+  | 'dragon' // 一条龙 (26分)
+  | 'five_pairs_one_triplet' // 五对三条 (属六对半体系，6分)
+  | 'six_and_half_pairs' // 六对半 (6分)
+  | 'three_flushes' // 三同花 (摆出后触发免摆，6分)
+  | 'three_straights'; // 三顺子 (摆出后触发免摆，6分)
 
 export interface SpecialHandResult {
   type: SpecialHandType;
@@ -491,370 +488,30 @@ function is3CardFlush(cards: SSSCard[]): boolean {
   return cards[0].suit === cards[1].suit && cards[1].suit === cards[2].suit;
 }
 
-function is3CardStraightFlush(cards: SSSCard[]): boolean {
-  return is3CardStraight(cards) && is3CardFlush(cards);
+function is5CardFlush(cards: SSSCard[]): boolean {
+  if (cards.length !== 5) return false;
+  return cards.every((c) => c.suit === cards[0].suit);
 }
 
-/**
- * 检查三同花顺 (头中尾各为同花顺，绝不倒水；兼容双副牌同花顺重复)
- */
-function checkThreeStraightFlushes(cards: SSSCard[]): {
-  found: boolean;
-  layout?: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] };
-} {
-  function findSF5(pool: SSSCard[]): SSSCard[][] {
-    const res: SSSCard[][] = [];
-    const bySuit: Record<string, SSSCard[]> = { '♠': [], '♥': [], '♣': [], '♦': [] };
-    pool.forEach((c) => bySuit[c.suit].push(c));
-    for (const s of ['♠', '♥', '♣', '♦'] as const) {
-      const list = bySuit[s];
-      if (list.length < 5) continue;
-      const byRank: Record<number, SSSCard[]> = {};
-      list.forEach((c) => {
-        if (!byRank[c.rank]) byRank[c.rank] = [];
-        byRank[c.rank].push(c);
-      });
-      for (let start = 10; start >= 2; start--) {
-        if (
-          byRank[start]?.length &&
-          byRank[start + 1]?.length &&
-          byRank[start + 2]?.length &&
-          byRank[start + 3]?.length &&
-          byRank[start + 4]?.length
-        ) {
-          res.push([
-            byRank[start + 4][0],
-            byRank[start + 3][0],
-            byRank[start + 2][0],
-            byRank[start + 1][0],
-            byRank[start][0],
-          ]);
-        }
-      }
-      if (byRank[14]?.length && byRank[5]?.length && byRank[4]?.length && byRank[3]?.length && byRank[2]?.length) {
-        res.push([byRank[14][0], byRank[5][0], byRank[4][0], byRank[3][0], byRank[2][0]]);
-      }
-    }
-    return res;
-  }
-
-  let best: { layout: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] }; tailScore: number; midScore: number; headScore: number } | null = null;
-  const s1List = findSF5(cards);
-  for (const s1 of s1List) {
-    const s1Ids = new Set(s1.map((c) => c.id));
-    const pool2 = cards.filter((c) => !s1Ids.has(c.id));
-    const s2List = findSF5(pool2);
-    for (const s2 of s2List) {
-      const s2Ids = new Set(s2.map((c) => c.id));
-      const remain = pool2.filter((c) => !s2Ids.has(c.id));
-      if (remain.length === 3 && is3CardStraightFlush(remain)) {
-        const eval1 = evaluate5CardTier(s1);
-        const eval2 = evaluate5CardTier(s2);
-        const tail = eval1.scoreRank >= eval2.scoreRank ? s1 : s2;
-        const mid = eval1.scoreRank >= eval2.scoreRank ? s2 : s1;
-        const tailEval = eval1.scoreRank >= eval2.scoreRank ? eval1 : eval2;
-        const midEval = eval1.scoreRank >= eval2.scoreRank ? eval2 : eval1;
-        if (!isFoulHand(remain, mid, tail)) {
-          const headEval = evaluate3CardTier(remain);
-          if (
-            !best ||
-            tailEval.scoreRank > best.tailScore ||
-            (tailEval.scoreRank === best.tailScore && midEval.scoreRank > best.midScore) ||
-            (tailEval.scoreRank === best.tailScore && midEval.scoreRank === best.midScore && headEval.scoreRank > best.headScore)
-          ) {
-            best = {
-              layout: { head: remain, mid, tail },
-              tailScore: tailEval.scoreRank,
-              midScore: midEval.scoreRank,
-              headScore: headEval.scoreRank,
-            };
-          }
-        }
-      }
+function is5CardStraight(cards: SSSCard[]): boolean {
+  if (cards.length !== 5) return false;
+  const sorted = [...cards].sort((a, b) => b.rank - a.rank);
+  let consecutive = true;
+  for (let i = 1; i < 5; i++) {
+    if (sorted[i].rank !== sorted[i - 1].rank - 1) {
+      consecutive = false;
+      break;
     }
   }
-
-  return best ? { found: true, layout: best.layout } : { found: false };
-}
-
-/**
- * 检查三顺子 (头中尾各为顺子，绝不倒水；优先提取最大化 5张同花顺 数量的摆法)
- */
-function checkThreeStraights(cards: SSSCard[]): {
-  found: boolean;
-  straightFlushCount: number;
-  layout?: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] };
-} {
-  const sorted = [...cards].sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
-
-  function findStraights5(cardPool: SSSCard[]): SSSCard[][] {
-    const res: SSSCard[][] = [];
-    const seenKeys = new Set<string>();
-    const addCandidate = (five: SSSCard[]) => {
-      const key = five.map((c) => c.id).sort().join('|');
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        res.push(five);
-      }
-    };
-
-    const byRank: Record<number, SSSCard[]> = {};
-    cardPool.forEach((c) => {
-      if (!byRank[c.rank]) byRank[c.rank] = [];
-      byRank[c.rank].push(c);
-    });
-
-    const windows: number[][] = [];
-    for (let start = 10; start >= 2; start--) {
-      windows.push([start + 4, start + 3, start + 2, start + 1, start]);
-    }
-    windows.push([14, 5, 4, 3, 2]);
-
-    // 1. 优先提取所有同花顺候选 (避免低花色同花顺被高花色混色顺子截胡)
-    for (const w of windows) {
-      if (!w.every((r) => byRank[r]?.length)) continue;
-      for (const s of ['♠', '♥', '♣', '♦'] as const) {
-        const sfCards = w.map((r) => byRank[r].find((c) => c.suit === s));
-        if (sfCards.every((c): c is SSSCard => Boolean(c))) {
-          addCandidate(sfCards);
-        }
-      }
-    }
-
-    // 2. 提取常规顺子候选
-    for (const w of windows) {
-      if (w.every((r) => byRank[r]?.length)) {
-        addCandidate(w.map((r) => byRank[r][0]));
-      }
-    }
-
-    return res;
-  }
-
-  let best: {
-    sfCount: number;
-    tailScore: number;
-    midScore: number;
-    headScore: number;
-    layout: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] };
-  } | null = null;
-
-  const s1List = findStraights5(sorted);
-  for (const s1 of s1List) {
-    const s1Ids = new Set(s1.map((c) => c.id));
-    const pool2 = sorted.filter((c) => !s1Ids.has(c.id));
-    const s2List = findStraights5(pool2);
-    for (const s2 of s2List) {
-      const s2Ids = new Set(s2.map((c) => c.id));
-      const pool3 = pool2.filter((c) => !s2Ids.has(c.id));
-      if (pool3.length === 3 && is3CardStraight(pool3)) {
-        const eval1 = evaluate5CardTier(s1);
-        const eval2 = evaluate5CardTier(s2);
-        const tail = eval1.scoreRank >= eval2.scoreRank ? s1 : s2;
-        const mid = eval1.scoreRank >= eval2.scoreRank ? s2 : s1;
-        const tailEval = eval1.scoreRank >= eval2.scoreRank ? eval1 : eval2;
-        const midEval = eval1.scoreRank >= eval2.scoreRank ? eval2 : eval1;
-        if (!isFoulHand(pool3, mid, tail)) {
-          const headEval = evaluate3CardTier(pool3);
-          const sfCount =
-            (tailEval.type === 'straight_flush' ? 1 : 0) + (midEval.type === 'straight_flush' ? 1 : 0);
-          if (
-            !best ||
-            sfCount > best.sfCount ||
-            (sfCount === best.sfCount && tailEval.scoreRank > best.tailScore) ||
-            (sfCount === best.sfCount && tailEval.scoreRank === best.tailScore && midEval.scoreRank > best.midScore) ||
-            (sfCount === best.sfCount &&
-              tailEval.scoreRank === best.tailScore &&
-              midEval.scoreRank === best.midScore &&
-              headEval.scoreRank > best.headScore)
-          ) {
-            best = {
-              sfCount,
-              tailScore: tailEval.scoreRank,
-              midScore: midEval.scoreRank,
-              headScore: headEval.scoreRank,
-              layout: { head: pool3, mid, tail },
-            };
-          }
-        }
-      }
-    }
-  }
-
-  return best
-    ? { found: true, straightFlushCount: best.sfCount, layout: best.layout }
-    : { found: false, straightFlushCount: 0 };
-}
-
-/**
- * 检查三同花 (头中尾各为同花，尾道 >= 中道，100% 杜绝倒水；优先保留 5张同花顺)
- */
-function checkThreeFlushes(cards: SSSCard[]): {
-  found: boolean;
-  straightFlushCount: number;
-  layout?: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] };
-} {
-  const bySuit: Record<string, SSSCard[]> = { '♠': [], '♥': [], '♣': [], '♦': [] };
-  cards.forEach((c) => bySuit[c.suit].push(c));
-  for (const s of ['♠', '♥', '♣', '♦'] as const) {
-    bySuit[s].sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
-  }
-  const suits = Object.keys(bySuit) as ('♠' | '♥' | '♣' | '♦')[];
-
-  let best: {
-    sfCount: number;
-    tailScore: number;
-    midScore: number;
-    headScore: number;
-    layout: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] };
-  } | null = null;
-
-  const considerCandidate = (head: SSSCard[], c1: SSSCard[], c2: SSSCard[]) => {
-    const eval1 = evaluate5CardTier(c1);
-    const eval2 = evaluate5CardTier(c2);
-    const tail = eval1.scoreRank >= eval2.scoreRank ? c1 : c2;
-    const mid = eval1.scoreRank >= eval2.scoreRank ? c2 : c1;
-    const tailEval = eval1.scoreRank >= eval2.scoreRank ? eval1 : eval2;
-    const midEval = eval1.scoreRank >= eval2.scoreRank ? eval2 : eval1;
-    if (isFoulHand(head, mid, tail)) return;
-    const headEval = evaluate3CardTier(head);
-    const sfCount =
-      (tailEval.type === 'straight_flush' ? 1 : 0) + (midEval.type === 'straight_flush' ? 1 : 0);
-    if (
-      !best ||
-      sfCount > best.sfCount ||
-      (sfCount === best.sfCount && tailEval.scoreRank > best.tailScore) ||
-      (sfCount === best.sfCount && tailEval.scoreRank === best.tailScore && midEval.scoreRank > best.midScore) ||
-      (sfCount === best.sfCount &&
-        tailEval.scoreRank === best.tailScore &&
-        midEval.scoreRank === best.midScore &&
-        headEval.scoreRank > best.headScore)
-    ) {
-      best = {
-        sfCount,
-        tailScore: tailEval.scoreRank,
-        midScore: midEval.scoreRank,
-        headScore: headEval.scoreRank,
-        layout: { head, mid, tail },
-      };
-    }
-  };
-
-  // 1. 三个不同花色分别 5, 5, 3
-  for (let i = 0; i < suits.length; i++) {
-    for (let j = i + 1; j < suits.length; j++) {
-      for (let k = 0; k < suits.length; k++) {
-        if (k === i || k === j) continue;
-        if (bySuit[suits[i]].length === 5 && bySuit[suits[j]].length === 5 && bySuit[suits[k]].length === 3) {
-          considerCandidate(bySuit[suits[k]], bySuit[suits[i]], bySuit[suits[j]]);
-        }
-      }
-    }
-  }
-
-  // 2. 两个花色：10 + 3 或 8 + 5 (穷举最优分割以发掘隐藏同花顺)
-  for (const s1 of suits) {
-    for (const s2 of suits) {
-      if (s1 === s2) continue;
-      if (bySuit[s1].length === 10 && bySuit[s2].length === 3) {
-        const pool = bySuit[s1];
-        const head = bySuit[s2];
-        for (let b = 1; b < 7; b++) {
-          for (let c = b + 1; c < 8; c++) {
-            for (let d = c + 1; d < 9; d++) {
-              for (let e = d + 1; e < 10; e++) {
-                const pick = new Set([0, b, c, d, e]);
-                const c1: SSSCard[] = [];
-                const c2: SSSCard[] = [];
-                for (let idx = 0; idx < 10; idx++) {
-                  if (pick.has(idx)) c1.push(pool[idx]);
-                  else c2.push(pool[idx]);
-                }
-                considerCandidate(head, c1, c2);
-              }
-            }
-          }
-        }
-      }
-      if (bySuit[s1].length === 8 && bySuit[s2].length === 5) {
-        const pool = bySuit[s1];
-        const c2 = bySuit[s2];
-        for (const idxs of COMBINATIONS_8_5) {
-          const pick = new Set(idxs);
-          const c1: SSSCard[] = [];
-          const head: SSSCard[] = [];
-          for (let idx = 0; idx < 8; idx++) {
-            if (pick.has(idx)) c1.push(pool[idx]);
-            else head.push(pool[idx]);
-          }
-          considerCandidate(head, c1, c2);
-        }
-      }
-    }
-  }
-
-  // 3. 单一花色 13张 (穷举 1287*56 寻找最大同花顺数)
-  for (const s of suits) {
-    if (bySuit[s].length === 13) {
-      const pool = bySuit[s];
-      const subEvalMap = new Map<number, { cards: SSSCard[]; evalTier: EvaluatedTier }>();
-      for (const idxs of COMBINATIONS_13_5) {
-        let mask = 0;
-        const c5: SSSCard[] = [];
-        for (let k = 0; k < 5; k++) {
-          mask |= 1 << idxs[k];
-          c5.push(pool[idxs[k]]);
-        }
-        subEvalMap.set(mask, { cards: c5, evalTier: evaluate5CardTier(c5) });
-      }
-      for (const tIdxs of COMBINATIONS_13_5) {
-        let tMask = 0;
-        for (let k = 0; k < 5; k++) tMask |= 1 << tIdxs[k];
-        const tItem = subEvalMap.get(tMask)!;
-        const remIdxs: number[] = [];
-        for (let i = 0; i < 13; i++) {
-          if ((tMask & (1 << i)) === 0) remIdxs.push(i);
-        }
-        for (const mRel of COMBINATIONS_8_5) {
-          let mMask = 0;
-          for (let k = 0; k < 5; k++) mMask |= 1 << remIdxs[mRel[k]];
-          const mItem = subEvalMap.get(mMask)!;
-          if (mItem.evalTier.scoreRank > tItem.evalTier.scoreRank) continue;
-          const head: SSSCard[] = [];
-          for (let k = 0; k < 8; k++) {
-            if (!mRel.includes(k)) head.push(pool[remIdxs[k]]);
-          }
-          if (isFoulHand(head, mItem.cards, tItem.cards)) continue;
-          const headEval = evaluate3CardTier(head);
-          const sfCount =
-            (tItem.evalTier.type === 'straight_flush' ? 1 : 0) +
-            (mItem.evalTier.type === 'straight_flush' ? 1 : 0);
-          if (
-            !best ||
-            sfCount > best.sfCount ||
-            (sfCount === best.sfCount && tItem.evalTier.scoreRank > best.tailScore) ||
-            (sfCount === best.sfCount && tItem.evalTier.scoreRank === best.tailScore && mItem.evalTier.scoreRank > best.midScore) ||
-            (sfCount === best.sfCount &&
-              tItem.evalTier.scoreRank === best.tailScore &&
-              mItem.evalTier.scoreRank === best.midScore &&
-              headEval.scoreRank > best.headScore)
-          ) {
-            best = {
-              sfCount,
-              tailScore: tItem.evalTier.scoreRank,
-              midScore: mItem.evalTier.scoreRank,
-              headScore: headEval.scoreRank,
-              layout: { head, mid: mItem.cards, tail: tItem.cards },
-            };
-          }
-        }
-      }
-    }
-  }
-
-  return best
-    ? { found: true, straightFlushCount: best.sfCount, layout: best.layout }
-    : { found: false, straightFlushCount: 0 };
+  if (consecutive) return true;
+  // A-2-3-4-5
+  return (
+    sorted[0].rank === 14 &&
+    sorted[1].rank === 5 &&
+    sorted[2].rank === 4 &&
+    sorted[3].rank === 3 &&
+    sorted[4].rank === 2
+  );
 }
 
 /**
@@ -1001,58 +658,13 @@ function analyzeFivePairsOneTriplet(cards: SSSCard[]): {
 }
 
 /**
- * 智能三铁支推荐排布：尾道最大铁支、中道次大铁支、头道最小铁支的三条或对子，100% 杜绝倒水
+ * 识别无需手动摆牌即可直接触发【免摆】按钮的特殊牌型：
+ * 1. 一条清龙 (52分)
+ * 2. 一条龙 (26分)
+ * 3. 六对半（含五对三条及带四条变体，6分）
+ * 注：三同花、三顺子不在此处自动识别提示，必须由玩家手动摆出对应三道牌型后才会出现【免摆】按钮。
  */
-function layoutThreeQuads(cards: SSSCard[]): { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] } | undefined {
-  const counts: Record<number, SSSCard[]> = {};
-  cards.forEach((c) => {
-    if (!counts[c.rank]) counts[c.rank] = [];
-    counts[c.rank].push(c);
-  });
-  const quadRanks = Object.entries(counts)
-    .filter(([_, list]) => list.length >= 4)
-    .map(([r]) => Number(r))
-    .sort((a, b) => b - a);
-
-  if (quadRanks.length < 3) return undefined;
-
-  const q1 = counts[quadRanks[0]].slice(0, 4);
-  const q2 = counts[quadRanks[1]].slice(0, 4);
-  const q3 = counts[quadRanks[2]].slice(0, 4);
-  const usedIds = new Set([...q1, ...q2, ...q3].map((c) => c.id));
-  const remaining = cards.filter((c) => !usedIds.has(c.id));
-  const single = remaining[0] || q3[3];
-
-  const tail = [...q1, single];
-  const mid = [...q2, q3[0]];
-  const head = [q3[1], q3[2], q3[3]];
-
-  if (!isFoulHand(head, mid, tail)) {
-    return { head, mid, tail };
-  }
-  return undefined;
-}
-
-/**
- * 通用防倒水保底排布器：确保尾道 >= 中道 >= 头道
- */
-function layoutFoulFreeGeneral(cards: SSSCard[]): { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] } {
-  const sorted = [...cards].sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
-  const t5 = sorted.slice(0, 5);
-  const m5 = sorted.slice(5, 10);
-  const h3 = sorted.slice(10, 13);
-  const eT = evaluate5CardTier(t5);
-  const eM = evaluate5CardTier(m5);
-  const tail = eT.scoreRank >= eM.scoreRank ? t5 : m5;
-  const mid = eT.scoreRank >= eM.scoreRank ? m5 : t5;
-  return { head: h3, mid, tail };
-}
-
-/**
- * 检测13张整手牌是否为十三水特殊牌型 (Special Natural Hands)
- * 支持经典特殊牌型（已移除凑一色、全大/全小；支持三顺子/三同花带同花顺加水、六对半/五对三条带四条加水）
- */
-export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
+export function detectAutoSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
   if (cards.length !== 13) return null;
   const sorted = [...cards].sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
 
@@ -1060,13 +672,13 @@ export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
   const hasAtoK = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].every((r) => ranksSet.has(r));
   const isAllSameSuit = cards.every((c) => c.suit === cards[0].suit);
 
-  // 1. 至尊青龙 (同花一条龙 +36水)
+  // 1. 一条清龙 (同花一条龙 +52分)
   if (isAllSameSuit && hasAtoK) {
     return {
       type: 'supreme_dragon',
-      name: '至尊青龙',
-      bonusWater: 36,
-      desc: '至尊青龙 (同花一条龙) · 独步天下 免比通关 +36水',
+      name: '一条清龙',
+      bonusWater: 52,
+      desc: '一条清龙 (同花2至A一条龙) · 可点击【免摆】直赢 +52分',
       recommendedLayout: {
         tail: sorted.slice(0, 5),
         mid: sorted.slice(5, 10),
@@ -1075,7 +687,7 @@ export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
     };
   }
 
-  // 2. 一条龙 (杂色一条龙 +26水)
+  // 2. 一条龙 (杂色一条龙 +26分)
   if (hasAtoK) {
     const tail5 = sorted.slice(0, 5);
     const mid5 = sorted.slice(5, 10);
@@ -1089,7 +701,7 @@ export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
       type: 'dragon',
       name: '一条龙',
       bonusWater: 26,
-      desc: '杂色一条龙 (A-K贯通) · 免比通关 +26水',
+      desc: '杂色一条龙 (2至A贯通) · 可点击【免摆】直赢 +26分',
       recommendedLayout: {
         tail,
         mid,
@@ -1098,171 +710,85 @@ export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
     };
   }
 
-  // 3. 十二皇族 (J, Q, K, A 占 12张或以上 +24水)
-  const royalCount = cards.filter((c) => c.rank >= 11).length;
-  if (royalCount >= 12) {
-    return {
-      type: 'twelve_royals',
-      name: '十二皇族',
-      bonusWater: 24,
-      desc: '十二皇族 (J/Q/K/A尊贵豪牌) · 免比通关 +24水',
-      recommendedLayout: layoutFoulFreeGeneral(cards),
-    };
-  }
-
-  // 4. 三同花顺 (+20水)
-  const sfRes = checkThreeStraightFlushes(cards);
-  if (sfRes.found && sfRes.layout) {
-    return {
-      type: 'three_straight_flushes',
-      name: '三同花顺',
-      bonusWater: 20,
-      desc: '三同花顺 (头中尾皆同花顺) · 免比通关 +20水',
-      recommendedLayout: sfRes.layout,
-    };
-  }
-
-  const counts: Record<number, number> = {};
-  cards.forEach((c) => (counts[c.rank] = (counts[c.rank] || 0) + 1));
-  const quadRanksCount = Object.values(counts).filter((c) => c >= 4).length;
-
-  // 5. 三分天下 / 三铁支 (+16水)
-  if (quadRanksCount >= 3) {
-    const tqLayout = layoutThreeQuads(cards) || layoutFoulFreeGeneral(cards);
-    return {
-      type: 'three_quads',
-      name: '三铁支',
-      bonusWater: 16,
-      desc: '三分天下 (手纳三套铁支四条) · 免比通关 +16水',
-      recommendedLayout: tqLayout,
-    };
-  }
-
-  // 6~9. 收集所有匹配的中/基础特殊牌型（五对三条含四条、六对半含四条、三同花含同花顺、三顺子含同花顺），取最高水数
-  const candidates: SpecialHandResult[] = [];
-
+  // 3. 六对半体系（含五对三条，统一 +6分；带四条时若不点免摆而点开牌比水则走常规比牌计分）
   const fpRes = analyzeFivePairsOneTriplet(cards);
   if (fpRes) {
-    if (fpRes.quadsCount >= 2) {
-      candidates.push({
-        type: 'five_pairs_one_triplet',
-        name: '五对三条带双四条',
-        bonusWater: 15,
-        desc: '五对三条带双四条 (两组铁支四条+三条+对子) · 免比通关 +15水',
-        recommendedLayout: fpRes.layout,
-      });
-    } else if (fpRes.quadsCount === 1) {
-      candidates.push({
-        type: 'five_pairs_one_triplet',
-        name: '五对三条带四条',
-        bonusWater: 12,
-        desc: '五对三条带四条 (含一组铁支四条，8+4) · 免比通关 +12水',
-        recommendedLayout: fpRes.layout,
-      });
-    } else {
-      candidates.push({
-        type: 'five_pairs_one_triplet',
-        name: '五对三条',
-        bonusWater: 8,
-        desc: '五对三条 (五对一三条) · 免比通关 +8水',
-        recommendedLayout: fpRes.layout,
-      });
-    }
+    return {
+      type: 'five_pairs_one_triplet',
+      name: '五对三条',
+      bonusWater: 6,
+      desc:
+        fpRes.quadsCount > 0
+          ? '六对半(五对三条·带四条) · 点【免摆】+6分；点【开牌比水】按正常牌型比水'
+          : '六对半(五对三条) · 可点击【免摆】直赢 +6分',
+      recommendedLayout: fpRes.layout,
+    };
   }
 
   const spRes = analyzeSixAndHalfPairs(cards);
   if (spRes) {
-    if (spRes.quadsCount >= 2) {
-      candidates.push({
-        type: 'six_and_half_pairs',
-        name: '六对半带双四条',
-        bonusWater: 14,
-        desc: '六对半带双四条 (两组铁支四条，6+4+4) · 免比通关 +14水',
-        recommendedLayout: spRes.layout,
-      });
-    } else if (spRes.quadsCount === 1) {
-      candidates.push({
-        type: 'six_and_half_pairs',
-        name: '六对半带四条',
-        bonusWater: 10,
-        desc: '六对半带四条 (含一组铁支四条，6+4) · 胜全场 +10水',
-        recommendedLayout: spRes.layout,
-      });
-    } else {
-      candidates.push({
-        type: 'six_and_half_pairs',
-        name: '六对半',
-        bonusWater: 6,
-        desc: '六对半 (六对一单) · 胜全场 +6水',
-        recommendedLayout: spRes.layout,
-      });
-    }
-  }
-
-  const flRes = checkThreeFlushes(cards);
-  if (flRes.found && flRes.layout) {
-    if (flRes.straightFlushCount >= 2) {
-      candidates.push({
-        type: 'three_flushes',
-        name: '三同花带双同花顺',
-        bonusWater: 16,
-        desc: '三同花带双同花顺 (中尾双同花顺，6+5+5) · 免比通关 +16水',
-        recommendedLayout: flRes.layout,
-      });
-    } else if (flRes.straightFlushCount === 1) {
-      candidates.push({
-        type: 'three_flushes',
-        name: '三同花带同花顺',
-        bonusWater: 11,
-        desc: '三同花带同花顺 (尾道同花顺，6+5) · 胜全场 +11水',
-        recommendedLayout: flRes.layout,
-      });
-    } else {
-      candidates.push({
-        type: 'three_flushes',
-        name: '三同花',
-        bonusWater: 6,
-        desc: '三同花 (头中尾皆同花) · 胜全场 +6水',
-        recommendedLayout: flRes.layout,
-      });
-    }
-  }
-
-  const stRes = checkThreeStraights(cards);
-  if (stRes.found && stRes.layout) {
-    if (stRes.straightFlushCount >= 2) {
-      candidates.push({
-        type: 'three_straights',
-        name: '三顺子带双同花顺',
-        bonusWater: 16,
-        desc: '三顺子带双同花顺 (中尾双同花顺，6+5+5) · 免比通关 +16水',
-        recommendedLayout: stRes.layout,
-      });
-    } else if (stRes.straightFlushCount === 1) {
-      candidates.push({
-        type: 'three_straights',
-        name: '三顺子带同花顺',
-        bonusWater: 11,
-        desc: '三顺子带同花顺 (尾道同花顺，6+5) · 胜全场 +11水',
-        recommendedLayout: stRes.layout,
-      });
-    } else {
-      candidates.push({
-        type: 'three_straights',
-        name: '三顺子',
-        bonusWater: 6,
-        desc: '三顺子 (头中尾皆顺子) · 胜全场 +6水',
-        recommendedLayout: stRes.layout,
-      });
-    }
-  }
-
-  if (candidates.length > 0) {
-    candidates.sort((a, b) => b.bonusWater - a.bonusWater);
-    return candidates[0];
+    return {
+      type: 'six_and_half_pairs',
+      name: '六对半',
+      bonusWater: 6,
+      desc:
+        spRes.quadsCount > 0
+          ? '六对半(含四条铁支) · 点【免摆】+6分；点【开牌比水】按正常牌型比水'
+          : '六对半 (六对一单) · 可点击【免摆】直赢 +6分',
+      recommendedLayout: spRes.layout,
+    };
   }
 
   return null;
+}
+
+/**
+ * 识别玩家已经按头(3)/中(5)/尾(5)摆出的特殊牌型：三同花 (+6分)、三顺子 (+6分)
+ * 包含其中带有同花顺的情况；必须实际摆成对应牌型才触发。
+ */
+export function detectArrangedSpecialHand(
+  head: SSSCard[],
+  mid: SSSCard[],
+  tail: SSSCard[]
+): SpecialHandResult | null {
+  if (head.length !== 3 || mid.length !== 5 || tail.length !== 5) return null;
+
+  const isThreeFlushes = is3CardFlush(head) && is5CardFlush(mid) && is5CardFlush(tail);
+  if (isThreeFlushes) {
+    return {
+      type: 'three_flushes',
+      name: '三同花',
+      bonusWater: 6,
+      desc: '已摆出三同花 · 点【免摆】+6分；若点【开牌比水】按正常牌型比水',
+      recommendedLayout: { head: [...head], mid: [...mid], tail: [...tail] },
+    };
+  }
+
+  const isThreeStraights = is3CardStraight(head) && is5CardStraight(mid) && is5CardStraight(tail);
+  if (isThreeStraights) {
+    return {
+      type: 'three_straights',
+      name: '三顺子',
+      bonusWater: 6,
+      desc: '已摆出三顺子 · 点【免摆】+6分；若点【开牌比水】按正常牌型比水',
+      recommendedLayout: { head: [...head], mid: [...mid], tail: [...tail] },
+    };
+  }
+
+  return null;
+}
+
+export function detectEffectiveSpecialHand(
+  head: SSSCard[],
+  mid: SSSCard[],
+  tail: SSSCard[]
+): SpecialHandResult | null {
+  const all = [...head, ...mid, ...tail];
+  return detectAutoSpecialHand(all) || detectArrangedSpecialHand(head, mid, tail);
+}
+
+export function detectSpecialHand(cards: SSSCard[]): SpecialHandResult | null {
+  return detectAutoSpecialHand(cards);
 }
 
 // -------------------------------------------------------------
@@ -1477,8 +1003,8 @@ export function autoArrangeThirteen(
     };
   }
 
-  const special = detectSpecialHand(cards);
-  // 若有预设且绝不倒水的特殊牌型推荐阵型，直接权威返回
+  const special = detectAutoSpecialHand(cards);
+  // 若有无需摆牌即可直接触发免摆的特殊牌型推荐阵型，直接权威返回
   if (
     special &&
     special.recommendedLayout &&
@@ -1693,7 +1219,7 @@ function breakSpecialHandTie(
 
   const type = specialMe.type;
 
-  // 1. 至尊青龙：比青龙同花花色 (♠ > ♥ > ♣ > ♦)
+  // 1. 一条清龙：比青龙同花花色 (♠ > ♥ > ♣ > ♦)
   if (type === 'supreme_dragon') {
     const mySuit = myCards[0].suitVal;
     const oppSuit = oppCards[0].suitVal;
@@ -1713,26 +1239,16 @@ function breakSpecialHandTie(
     return 'tie';
   }
 
-  // 3. 十二皇族：比皇族牌数及高点花色
-  if (type === 'twelve_royals') {
-    const myRoyals = myCards.filter((c) => c.rank >= 11).sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
-    const oppRoyals = oppCards.filter((c) => c.rank >= 11).sort((a, b) => b.rank - a.rank || b.suitVal - a.suitVal);
-    if (myRoyals.length > oppRoyals.length) return 'me';
-    if (myRoyals.length < oppRoyals.length) return 'opp';
-    const minLen = Math.min(myRoyals.length, oppRoyals.length);
-    for (let i = 0; i < minLen; i++) {
-      if (myRoyals[i].rank > oppRoyals[i].rank) return 'me';
-      if (myRoyals[i].rank < oppRoyals[i].rank) return 'opp';
-      if (myRoyals[i].suitVal > oppRoyals[i].suitVal) return 'me';
-      if (myRoyals[i].suitVal < oppRoyals[i].suitVal) return 'opp';
-    }
-    return 'tie';
-  }
-
-  // 同水数但不同特殊牌型（如三同花 vs 三顺子 vs 六对半，或三铁支 vs 三同花带双同花顺）：按推荐阵型尾/中/头逐道比较，完全对称
-  if (specialMe.type !== specialOpp.type) {
-    const myLayout = specialMe.recommendedLayout || myHand;
-    const oppLayout = specialOpp.recommendedLayout || oppHand;
+  // 同水数(6分)但不同特殊牌型（如三同花 vs 三顺子 vs 六对半 vs 五对三条）：按尾/中/头逐道比较，完全对称
+  if (specialMe.type !== specialOpp.type || type === 'three_flushes' || type === 'three_straights') {
+    const myLayout =
+      type === 'three_flushes' || type === 'three_straights'
+        ? myHand
+        : specialMe.recommendedLayout || myHand;
+    const oppLayout =
+      specialOpp.type === 'three_flushes' || specialOpp.type === 'three_straights'
+        ? oppHand
+        : specialOpp.recommendedLayout || oppHand;
     const myT = evaluate5CardTier(myLayout.tail);
     const oppT = evaluate5CardTier(oppLayout.tail);
     if (myT.scoreRank > oppT.scoreRank) return 'me';
@@ -1750,46 +1266,7 @@ function breakSpecialHandTie(
     return 'tie';
   }
 
-  // 4. 三同花顺 / 三同花 / 三顺子：按特殊阵型逐道比对 尾道 -> 中道 -> 头道 (牌型分包含了花色权重 ♠ > ♥ > ♣ > ♦)
-  if (type === 'three_straight_flushes' || type === 'three_flushes' || type === 'three_straights') {
-    const myLayout = specialMe.recommendedLayout || myHand;
-    const oppLayout = specialOpp.recommendedLayout || oppHand;
-    const myT = evaluate5CardTier(myLayout.tail);
-    const oppT = evaluate5CardTier(oppLayout.tail);
-    if (myT.scoreRank > oppT.scoreRank) return 'me';
-    if (myT.scoreRank < oppT.scoreRank) return 'opp';
-
-    const myM = evaluate5CardTier(myLayout.mid);
-    const oppM = evaluate5CardTier(oppLayout.mid);
-    if (myM.scoreRank > oppM.scoreRank) return 'me';
-    if (myM.scoreRank < oppM.scoreRank) return 'opp';
-
-    const myH = evaluate3CardTier(myLayout.head);
-    const oppH = evaluate3CardTier(oppLayout.head);
-    if (myH.scoreRank > oppH.scoreRank) return 'me';
-    if (myH.scoreRank < oppH.scoreRank) return 'opp';
-
-    return 'tie';
-  }
-
-  // 5. 三铁支：依次比对各套四条点数大小
-  if (type === 'three_quads') {
-    const myCounts: Record<number, number> = {};
-    myCards.forEach((c) => (myCounts[c.rank] = (myCounts[c.rank] || 0) + 1));
-    const myQuads = Object.entries(myCounts).filter(([_, c]) => c >= 4).map(([r]) => Number(r)).sort((a, b) => b - a);
-
-    const oppCounts: Record<number, number> = {};
-    oppCards.forEach((c) => (oppCounts[c.rank] = (oppCounts[c.rank] || 0) + 1));
-    const oppQuads = Object.entries(oppCounts).filter(([_, c]) => c >= 4).map(([r]) => Number(r)).sort((a, b) => b - a);
-
-    for (let i = 0; i < Math.min(myQuads.length, oppQuads.length); i++) {
-      if (myQuads[i] > oppQuads[i]) return 'me';
-      if (myQuads[i] < oppQuads[i]) return 'opp';
-    }
-    return 'tie';
-  }
-
-  // 6. 五对三条（含带四条变体）：先比四条，再比三条，再比剩余对子
+  // 3. 五对三条（含带四条变体）：先比四条，再比三条，再比剩余对子
   if (type === 'five_pairs_one_triplet') {
     const buildGroups = (list: SSSCard[]) => {
       const m: Record<number, SSSCard[]> = {};
@@ -1820,7 +1297,7 @@ function breakSpecialHandTie(
     return 'tie';
   }
 
-  // 7. 六对半（含带四条变体）：先比四条，再由大到小比其余对子及最大花色，最后比单张
+  // 4. 六对半（含带四条变体）：先比四条，再由大到小比其余对子及最大花色，最后比单张
   if (type === 'six_and_half_pairs') {
     const buildGroups = (list: SSSCard[]) => {
       const m: Record<number, SSSCard[]> = {};
@@ -1855,17 +1332,35 @@ function breakSpecialHandTie(
   return 'tie';
 }
 
+export interface ComparePlayerOptions {
+  myUseSpecial?: boolean;
+  oppUseSpecial?: boolean;
+  mySpecialOverride?: SpecialHandResult | null;
+  oppSpecialOverride?: SpecialHandResult | null;
+}
+
 export function compareTwoPlayers(
   myHand: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] },
   oppHand: { head: SSSCard[]; mid: SSSCard[]; tail: SSSCard[] },
   oppSeat: number = 1,
-  oppName: string = '牌友'
+  oppName: string = '牌友',
+  options?: ComparePlayerOptions
 ): ThirteenVersusResult {
   const allMyCards = [...myHand.head, ...myHand.mid, ...myHand.tail];
   const allOppCards = [...oppHand.head, ...oppHand.mid, ...oppHand.tail];
 
-  const specialMe = detectSpecialHand(allMyCards);
-  const specialOpp = detectSpecialHand(allOppCards);
+  const specialMe =
+    options?.myUseSpecial === false
+      ? null
+      : options?.mySpecialOverride !== undefined
+      ? options.mySpecialOverride
+      : detectEffectiveSpecialHand(myHand.head, myHand.mid, myHand.tail);
+  const specialOpp =
+    options?.oppUseSpecial === false
+      ? null
+      : options?.oppSpecialOverride !== undefined
+      ? options.oppSpecialOverride
+      : detectEffectiveSpecialHand(oppHand.head, oppHand.mid, oppHand.tail);
 
   if (specialMe || specialOpp) {
     if (specialMe && specialOpp) {

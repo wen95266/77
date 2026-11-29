@@ -1196,8 +1196,14 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 			return map[string]interface{}{"ok": false, "error": "所提交手牌与系统预发牌面不一致"}
 		}
 	}
-	all13 := append(append(append([]Card{}, hand.Front...), hand.Mid...), hand.Back...)
-	serverSpecial := detectSSSSpecialHand(all13)
+	wantsSpecial := hand.SpecialHand != nil
+	var serverSpecial *SSSSpecialHand
+	if wantsSpecial {
+		serverSpecial = detectSSSSpecialHandForLayout(hand.Front, hand.Mid, hand.Back)
+		if serverSpecial == nil {
+			return map[string]interface{}{"ok": false, "error": "当前牌型不满足免摆特殊牌型条件，请调整后或选择封牌比水"}
+		}
+	}
 	if serverSpecial == nil && isFoulHand(hand.Front, hand.Mid, hand.Back) {
 		return map[string]interface{}{"ok": false, "error": "当前摆牌倒水相公（尾道需 >= 中道 >= 头道），请调整后提交"}
 	}

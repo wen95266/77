@@ -687,7 +687,7 @@ class SoundEffects {
     if (clean.includes('十二皇族')) return '/audio/supreme_dragon.mp3';
     if (clean.includes('三同花顺')) return '/audio/same_suit_straight.mp3';
     if (clean.includes('三铁支') || clean.includes('三分天下')) return '/audio/four_with_one.mp3';
-    if (clean.includes('五对三条')) return '/audio/triplet.mp3';
+    if (clean.includes('五对三条')) return '/audio/six_and_half_pairs.mp3';
     if (clean.includes('三同花')) return '/audio/three_flushes.mp3';
     if (clean.includes('三顺子')) return '/audio/three_straights.mp3';
     if (clean.includes('六对半')) return '/audio/six_and_half_pairs.mp3';
@@ -820,7 +820,7 @@ class SoundEffects {
       chongsan: ['三条冲三！'],
       five_of_a_kind: ['至尊五同！'],
       dragon: ['一条龙！'],
-      supreme_dragon: ['至尊青龙！'],
+      supreme_dragon: ['一条清龙！'],
       three_flushes: ['三同花！'],
       three_straights: ['三顺子！'],
       six_and_half_pairs: ['六对半！'],

@@ -91,7 +91,7 @@
         <span class="text-xs sm:text-sm font-black text-amber-300">⏱️ {{ arrangeCountdown }}s</span>
       </div>
 
-      <!-- 顶部特殊牌型常驻提醒条 (若摸到特殊牌型，高亮显著提示) -->
+      <!-- 顶部可免摆特殊牌型提醒条 (一条清龙/一条龙/六对半开局即亮；三同花/三顺子仅在手动摆出后显示) -->
       <div
         v-if="mySpecialHand && !hasCompared"
         class="absolute left-1/2 transform -translate-x-1/2 z-30 flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-950/95 via-amber-900/95 to-yellow-950/95 border-2 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.6)] backdrop-blur-md animate-pulse select-none"
@@ -99,17 +99,17 @@
       >
         <span class="text-base sm:text-lg">👑</span>
         <span class="text-xs sm:text-sm font-black text-amber-300 font-serif-title">
-          天降特殊牌型【{{ mySpecialHand.name }}】
+          可免摆【{{ mySpecialHand.name }}】
         </span>
         <span class="text-[10px] sm:text-xs font-mono font-bold text-yellow-200 bg-amber-500/30 px-2 py-0.5 rounded-full border border-amber-400/50">
-          +{{ mySpecialHand.bonusWater }}水 · 免比直赢
+          +{{ mySpecialHand.bonusWater }}分 · 免摆
         </span>
         <button
           type="button"
           @click="showSpecialHandModal = true"
           class="ml-1 px-2.5 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-[11px] shadow transition-all active:scale-95 cursor-pointer"
         >
-          {{ isBookingScene ? '查看 / 封牌提交' : '查看 / 直接开牌' }}
+          查看 / 免摆
         </button>
       </div>
 
@@ -186,15 +186,70 @@
       </transition>
 
       <!-- In-Table Floating Strategy & Compare Controls (Left Sidebar) -->
-      <div class="absolute bottom-4 left-4 z-20 flex flex-col items-center gap-1.5 px-2 py-2.5 rounded-xl bg-black/75 border border-white/10 backdrop-blur-xs shadow-xl">
-        <!-- 预约场：封牌提交按钮 (而非实时开牌比水) -->
+      <div class="absolute bottom-4 left-2.5 sm:left-3 z-20 flex flex-col items-center gap-1.5 w-[108px] px-1.5 py-2 rounded-xl bg-black/75 border border-white/10 backdrop-blur-xs shadow-xl select-none">
+        <!-- 免摆说明文字：常驻显示在开牌比水上方空闲区域 -->
+        <div
+          class="w-full px-1.5 py-1 rounded-lg border text-[9px] leading-snug text-center"
+          :class="canClaimSpecial
+            ? 'bg-red-950/75 border-red-400/60 text-red-100'
+            : 'bg-white/5 border-white/10 text-stone-300/90'"
+        >
+          <template v-if="canClaimSpecial && mySpecialHand">
+            <div class="font-bold text-red-200 truncate">
+              触发【{{ mySpecialHand.name }}】
+            </div>
+            <div class="text-[8.5px] text-amber-200/95 mt-0.5">
+              点免摆直赢+{{ mySpecialHand.bonusWater }}分；点比水按正常计
+            </div>
+          </template>
+          <template v-else>
+            <div class="font-bold text-stone-200">
+              免摆牌型说明
+            </div>
+            <div class="text-[8.5px] text-stone-400 mt-0.5">
+              清龙52/龙26/六对半6；三同花/顺子摆出后生效
+            </div>
+          </template>
+        </div>
+
+        <!-- 免摆按钮：常驻显示在开牌比水正上方；未满足时呈灰色禁用，可用时变为红色可点击状态 -->
+        <button
+          type="button"
+          @click="confirmSpecialHandShowdown"
+          :disabled="!canClaimSpecial"
+          class="w-full px-1.5 py-1.5 text-xs font-black rounded-xl transition-all flex flex-col items-center justify-center leading-tight"
+          :class="canClaimSpecial
+            ? 'bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-400 text-white border border-red-300 shadow-[0_0_16px_rgba(239,68,68,0.8)] ring-2 ring-red-400 active:scale-95 cursor-pointer animate-pulse'
+            : 'bg-stone-700/80 text-stone-400 border border-stone-500/40 opacity-75 cursor-not-allowed'"
+          :title="canClaimSpecial && mySpecialHand
+            ? `点击以【${mySpecialHand.name}】免摆结算 (+${mySpecialHand.bonusWater}分)`
+            : '暂无可用免摆特殊牌型（三同花/三顺子需先在三道摆出）'"
+        >
+          <span class="flex items-center gap-0.5">
+            <span>👑</span>
+            <span>免摆</span>
+          </span>
+          <span class="text-[9px] font-mono font-bold mt-0.5 truncate max-w-full">
+            <template v-if="mySpecialHand">
+              {{ mySpecialHand.name }} +{{ mySpecialHand.bonusWater }}分
+            </template>
+            <template v-else-if="isBookingScene ? isBookingTableSubmitted : (hasCompared || isWaitingShowdown)">
+              本局已提交
+            </template>
+            <template v-else>
+              暂不可用
+            </template>
+          </span>
+        </button>
+
+        <!-- 预约场：封牌提交按钮 (放弃免摆时按正常牌型封牌比水) -->
         <button
           v-if="isBookingScene"
           type="button"
-          @click="handleBookingSubmit"
+          @click="handleBookingSubmit(false)"
           :disabled="isBookingTableSubmitted || isCurrentHandFoul"
-          class="w-24 px-1.5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white disabled:opacity-40 shadow-[0_4px_16px_rgba(16,185,129,0.6)] ring-2 ring-emerald-400 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight"
-          :title="isCurrentHandFoul ? '当前手牌摆放倒水相公，无法提交' : '确认理牌并封盘提交至每日06:00结算'"
+          class="w-full px-1.5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white disabled:opacity-40 shadow-[0_4px_16px_rgba(16,185,129,0.6)] ring-2 ring-emerald-400 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight"
+          :title="isCurrentHandFoul ? '当前手牌摆放倒水相公，无法按正常牌型提交' : '按常规摆牌封盘提交至每日06:00结算'"
         >
           <span class="flex items-center gap-1">
             <span>📦</span>
@@ -205,13 +260,13 @@
           </span>
         </button>
 
-        <!-- 实时场：开牌比水按钮 -->
+        <!-- 实时场：开牌比水按钮 (若不点上方免摆而直接点此按钮，则按正常三道牌型比牌计分) -->
         <button
           v-else
           type="button"
-          @click="handleCompare"
+          @click="handleCompare(false)"
           :disabled="hasCompared || isWaitingShowdown"
-          class="w-24 px-1.5 py-2 text-xs font-extrabold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white disabled:opacity-40 shadow-[0_4px_16px_rgba(59,130,246,0.6)] ring-2 ring-blue-400 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight"
+          class="w-full px-1.5 py-2 text-xs font-extrabold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white disabled:opacity-40 shadow-[0_4px_16px_rgba(59,130,246,0.6)] ring-2 ring-blue-400 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight"
         >
           <template v-if="isWaitingShowdown">
             <span class="flex items-center gap-1 animate-pulse">
@@ -227,52 +282,13 @@
           </template>
         </button>
 
-        <div
-          v-if="mySpecialHand"
-          @click="showSpecialHandModal = true"
-          class="w-24 px-1.5 py-1 text-[10px] font-bold rounded-lg bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black border border-amber-300 shadow-md text-center leading-tight cursor-pointer animate-pulse active:scale-95 transition-all"
-          title="点击查看特殊牌型详情并直接开牌"
-        >
-          👑 {{ mySpecialHand.name }}
-          <div class="text-[9px] font-mono font-black">+{{ mySpecialHand.bonusWater }}水免比</div>
-        </div>
-
-        <button
-          type="button"
-          @click="applyStrategy('solid')"
-          class="w-24 px-2 py-1.5 text-xs font-medium rounded-xl bg-[#1C1612] hover:bg-[#2A211B] border border-white/10 text-blue-200 transition-colors cursor-pointer"
-        >
-          稳健葫芦
-        </button>
-        <button
-          type="button"
-          @click="applyStrategy('flush')"
-          class="w-24 px-2 py-1.5 text-xs font-medium rounded-xl bg-[#1C1612] hover:bg-[#2A211B] border border-white/10 text-blue-200 transition-colors cursor-pointer"
-        >
-          同花攻势
-        </button>
-        <button
-          type="button"
-          @click="applyStrategy('balanced')"
-          class="w-24 px-2 py-1.5 text-xs font-medium rounded-xl bg-[#1C1612] hover:bg-[#2A211B] border border-white/10 text-blue-200 transition-colors cursor-pointer"
-        >
-          三道均衡
-        </button>
         <div class="w-full border-t border-white/10 my-0.5"></div>
         <button
           type="button"
           @click="applyStrategy('optimal')"
-          class="w-24 px-2 py-1.5 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-500 text-white shadow-md transition-all active:scale-95 cursor-pointer"
+          class="w-full px-1.5 py-1.5 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-500 text-white shadow-md transition-all active:scale-95 cursor-pointer"
         >
           ⚡ 一键最优
-        </button>
-        <button
-          type="button"
-          @click="undo"
-          :disabled="historyStack.length === 0"
-          class="w-24 px-2 py-1.5 text-xs font-bold rounded-xl bg-[#26201B] hover:bg-[#322B26] text-amber-300 border border-[#3A3029] transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          ↶ 撤销 ({{ historyStack.length }})
         </button>
       </div>
 
@@ -288,7 +304,7 @@
             {{ mySpecialHand.name }}
           </h2>
           <div class="mt-2.5 px-3 py-1 rounded-full bg-amber-500/25 border border-amber-400/60 text-amber-200 font-mono font-extrabold text-sm">
-            通关胜全场 +{{ mySpecialHand.bonusWater }} 水 · 免比三道
+            免摆直赢 +{{ mySpecialHand.bonusWater }} 分 · 免比三道
           </div>
           <p class="text-xs sm:text-sm text-[#E5D5C0] mt-3 leading-relaxed px-2 font-medium">
             {{ mySpecialHand.desc }}
@@ -298,16 +314,16 @@
             <button
               type="button"
               @click="confirmSpecialHandShowdown"
-              class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs sm:text-sm shadow-xl ring-2 ring-amber-300 transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+              class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-500 to-red-600 hover:from-red-500 hover:to-rose-400 text-white font-black text-xs sm:text-sm shadow-xl ring-2 ring-red-300 transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
             >
-              <span>⚡ {{ isBookingScene ? '特殊牌直接封牌提交' : '特殊牌直接开牌' }} (+{{ mySpecialHand.bonusWater }}水)</span>
+              <span>👑 {{ isBookingScene ? '点击免摆封牌' : '点击免摆开牌' }} (+{{ mySpecialHand.bonusWater }}分)</span>
             </button>
             <button
               type="button"
               @click="showSpecialHandModal = false"
               class="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-[#E5D5C0] font-bold text-xs sm:text-sm border border-white/20 transition-all active:scale-95 cursor-pointer"
             >
-              体验常规理牌
+              继续理牌 / 放弃免摆
             </button>
           </div>
         </div>
@@ -633,7 +649,9 @@ import {
   compareTwoPlayers,
   ThirteenVersusResult,
   SSSCard,
-  detectSpecialHand,
+  detectAutoSpecialHand,
+  detectArrangedSpecialHand,
+  detectEffectiveSpecialHand,
   SpecialHandResult,
   getTierBonusWater,
   evaluate3CardTier,
@@ -864,7 +882,8 @@ const selectedIds = ref<Set<string>>(new Set<string>());
 const hasCompared = ref(false);
 const isWaitingShowdown = ref(false);
 const submittedSeats = ref<Set<number>>(new Set<number>());
-const remoteSubmittedHands = ref<Map<number, { front: Card[]; mid: Card[]; back: Card[] }>>(new Map());
+const remoteSubmittedHands = ref<Map<number, { front: Card[]; mid: Card[]; back: Card[]; specialHand?: SpecialHandResult | null; isSpecial?: boolean }>>(new Map());
+const submittedAsSpecial = ref(false);
 const arrangeCountdown = ref(60);
 let arrangeTimer: any = null;
 
@@ -908,13 +927,31 @@ function showToast(msg: string) {
 
 function confirmSpecialHandShowdown() {
   showSpecialHandModal.value = false;
-  if (!isExactTierCounts.value) {
-    applyStrategy('optimal', false);
+  if (autoSpecialHand.value) {
+    const rec = autoSpecialHand.value.recommendedLayout;
+    if (
+      rec &&
+      (!isExactTierCounts.value || wateringDetail.value.isWater) &&
+      fullHand.value.length === 13
+    ) {
+      const cards13 =
+        frontTier.value.length + midTier.value.length + backTier.value.length === 13
+          ? [...frontTier.value, ...midTier.value, ...backTier.value]
+          : fullHand.value;
+      frontTier.value = toCards(rec.head, cards13);
+      midTier.value = toCards(rec.mid, cards13);
+      backTier.value = toCards(rec.tail, cards13);
+      updateLabels();
+      nextTick(() => drawBoard());
+    }
+  } else if (!arrangedSpecialHand.value) {
+    return;
   }
+
   if (isBookingScene.value) {
-    handleBookingSubmit();
+    handleBookingSubmit(true);
   } else {
-    handleCompare();
+    handleCompare(true);
   }
 }
 
@@ -1007,35 +1044,44 @@ function toSSSCard(c: Card): SSSCard {
   };
 }
 
-// Check for natural Special Hand (十三水至尊特殊牌型)
-const mySpecialHand = computed(() => {
+// 1. 无需手动摆牌即显示【免摆】按钮的特殊牌型：一条清龙(52分)、一条龙(26分)、六对半含五对三条(6分)
+const autoSpecialHand = computed<SpecialHandResult | null>(() => {
   const pool = isSetComplete.value
     ? [...frontTier.value, ...midTier.value, ...backTier.value]
     : fullHand.value;
   if (!pool || pool.length !== 13) return null;
-  const cards = pool.map(toSSSCard);
-  return detectSpecialHand(cards);
+  return detectAutoSpecialHand(pool.map(toSSSCard));
+});
+
+// 2. 必须手动摆出对应三道牌型才会显示【免摆】按钮的特殊牌型：三同花(6分)、三顺子(6分)
+const arrangedSpecialHand = computed<SpecialHandResult | null>(() => {
+  if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
+    return null;
+  }
+  return detectArrangedSpecialHand(
+    frontTier.value.map(toSSSCard),
+    midTier.value.map(toSSSCard),
+    backTier.value.map(toSSSCard)
+  );
+});
+
+const mySpecialHand = computed<SpecialHandResult | null>(() => {
+  return autoSpecialHand.value || arrangedSpecialHand.value;
+});
+
+const canClaimSpecial = computed(() => {
+  if (!mySpecialHand.value) return false;
+  return isBookingScene.value ? !isBookingTableSubmitted.value : !(hasCompared.value || isWaitingShowdown.value);
 });
 
 // Precise 13-Water watering diagnosis with exact reason and quick-fix target
+// 注意：常规点击「开牌比水」/「封牌提交」时将严格校验是否倒水；只有点击「免摆」时才免检倒水。
 const wateringDetail = computed(() => {
-  // 牌墩数量合规时才校验倒水，理牌过程中自由放置不报错
   if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
     return {
       isWater: false,
       reason: '',
       violatingTier: null as 'front' | 'mid' | 'back' | null,
-      fixAction: 'none' as const,
-      fixLabel: '',
-    };
-  }
-
-  // 特殊牌型免检倒水，直接通关
-  if (mySpecialHand.value) {
-    return {
-      isWater: false,
-      reason: '',
-      violatingTier: null,
       fixAction: 'none' as const,
       fixLabel: '',
     };
@@ -1105,16 +1151,20 @@ const myTierBonuses = computed(() => {
 const allShowdownPlayers = computed<ShowdownPlayer[]>(() => {
   const list: ShowdownPlayer[] = [];
 
-  // 1. 本家 (我)
+  // 1. 本家 (我)：仅当本家实际选择【免摆】或服务器结算确认 specialMe 时才按特殊牌显示
   const totalSeats = isEightPlayer.value ? 8 : 4;
   const oppSeats = Array.from({ length: totalSeats }, (_, s) => s).filter((s) => s !== mySeat.value);
-  const myCardsSSS = [...frontTier.value, ...midTier.value, ...backTier.value].map(toSSSCard);
-  const mySpecial = detectSpecialHand(myCardsSSS);
-  const myFoul = isFoulHand(
-    frontTier.value.map(toSSSCard),
-    midTier.value.map(toSSSCard),
-    backTier.value.map(toSSSCard)
-  );
+  const myHeadSSS = frontTier.value.map(toSSSCard);
+  const myMidSSS = midTier.value.map(toSSSCard);
+  const myTailSSS = backTier.value.map(toSSSCard);
+  const settledSpecialMe = opponentsBreakdown.value.find((o) => o && 'specialMe' in o)?.specialMe;
+  const mySpecial =
+    settledSpecialMe !== undefined
+      ? settledSpecialMe || null
+      : submittedAsSpecial.value
+      ? detectEffectiveSpecialHand(myHeadSSS, myMidSSS, myTailSSS)
+      : null;
+  const myFoul = isFoulHand(myHeadSSS, myMidSSS, myTailSSS);
 
   list.push({
     seat: mySeat.value,
@@ -1151,13 +1201,18 @@ const allShowdownPlayers = computed<ShowdownPlayer[]>(() => {
     const prefix = isEightPlayer.value ? `席位${oppSeat + 1}` : (['本家', '西席', '北席', '东席'][oppSeat] || `牌友${oppSeat + 1}`);
     const displayName = rp?.name ? `${prefix} (${rp.name})` : (fallbackNames[i] || `牌友${oppSeat + 1}`);
 
-    const oppCardsSSS = [...opp.front, ...opp.mid, ...opp.back].map(toSSSCard);
-    const oppSpecial = detectSpecialHand(oppCardsSSS);
-    const oppFoul = isFoulHand(
-      opp.front.map(toSSSCard),
-      opp.mid.map(toSSSCard),
-      opp.back.map(toSSSCard)
-    );
+    const oppHeadSSS = opp.front.map(toSSSCard);
+    const oppMidSSS = opp.mid.map(toSSSCard);
+    const oppTailSSS = opp.back.map(toSSSCard);
+    const oppSpecial =
+      oppInfo && 'specialOpp' in oppInfo
+        ? oppInfo.specialOpp || null
+        : rem
+        ? rem.isSpecial
+          ? rem.specialHand || detectEffectiveSpecialHand(oppHeadSSS, oppMidSSS, oppTailSSS)
+          : null
+        : detectAutoSpecialHand([...oppHeadSSS, ...oppMidSSS, ...oppTailSSS]);
+    const oppFoul = isFoulHand(oppHeadSSS, oppMidSSS, oppTailSSS);
 
     list.push({
       seat: oppSeat,
@@ -1500,7 +1555,7 @@ const isCurrentHandFoul = computed(() => {
   if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
     return false;
   }
-  return isWatering.value && !mySpecialHand.value;
+  return isWatering.value;
 });
 
 function updateBookingCountdown() {
@@ -1594,10 +1649,10 @@ function start0600GracePeriod() {
       graceTimer = null;
       gracePeriodActive.value = false;
 
-      // 超时自动智能最优理牌并提交
+      // 超时自动智能最优理牌并提交（若有自动识别免摆牌型则默认走免摆）
       showToast('⌛ 延时 1 分钟理牌已截止，系统已自动智能最优理牌并封盘结算！');
       applyStrategy('optimal', false);
-      await submitBookingHandInternal(true);
+      await submitBookingHandInternal(true, Boolean(autoSpecialHand.value));
     }
   }, 1000);
 }
@@ -1678,6 +1733,7 @@ function loadBookingTableCards(table: BookingTableState) {
     // 预约场绝不激活实时比水全场弹窗
     hasCompared.value = false;
     isWaitingShowdown.value = false;
+    submittedAsSpecial.value = false;
     selectedIds.value.clear();
     historyStack.value = [];
     applyStrategy('optimal', false, myCards);
@@ -1821,7 +1877,7 @@ function onBookingPickTable(tableIndex: number) {
   pickBookingTableInternal(tableIndex);
 }
 
-async function submitBookingHandInternal(isGraceAutoSubmit = false) {
+async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial = false) {
   if (!currentActiveBookingTable.value) return;
 
   if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
@@ -1833,7 +1889,13 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false) {
     return;
   }
 
-  if (isWatering.value && !mySpecialHand.value) {
+  const chosenSpecial = useSpecial ? mySpecialHand.value : null;
+  if (useSpecial && !chosenSpecial) {
+    showToast('⚠️ 当前摆牌尚未构成有效的免摆特殊牌型');
+    return;
+  }
+
+  if (!useSpecial && isWatering.value) {
     soundFX.playDaoshui();
     haptics.selection();
     showToast(wateringDetail.value.reason || '⚠️ 当前牌型倒水相公 (尾道需 >= 中道 >= 头道)，请调整后再提交！');
@@ -1848,6 +1910,7 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false) {
     gracePeriodSeconds.value = 0;
   }
 
+  submittedAsSpecial.value = Boolean(chosenSpecial);
   const mode = getBookingMode();
   const handTiers: SubmittedHandTiers = {
     front: [...frontTier.value],
@@ -1856,7 +1919,7 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false) {
     frontLabel: frontTierLabel.value,
     midLabel: midTierLabel.value,
     backLabel: backTierLabel.value,
-    specialHand: mySpecialHand.value,
+    specialHand: chosenSpecial,
   };
 
   if (isOnlineBooking.value) {
@@ -1933,8 +1996,8 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false) {
   showBookingModal.value = true;
 }
 
-function handleBookingSubmit() {
-  submitBookingHandInternal(false);
+function handleBookingSubmit(useSpecial = false) {
+  submitBookingHandInternal(false, useSpecial === true);
 }
 
 function openCarriageOverview() {
@@ -2086,6 +2149,7 @@ function saveLocalSnapshotNow() {
       midTier: midTier.value,
       backTier: backTier.value,
       isWaitingShowdown: isWaitingShowdown.value,
+      submittedAsSpecial: submittedAsSpecial.value,
       submittedSeats: Array.from(submittedSeats.value),
       timestamp: Date.now(),
     };
@@ -2129,6 +2193,7 @@ function tryRestoreLocalSnapshot(): boolean {
     midTier.value = snap.midTier || [];
     backTier.value = snap.backTier || [];
     isWaitingShowdown.value = Boolean(snap.isWaitingShowdown);
+    submittedAsSpecial.value = Boolean(snap.submittedAsSpecial);
     if (Array.isArray(snap.submittedSeats)) {
       submittedSeats.value = new Set(snap.submittedSeats);
     }
@@ -2179,6 +2244,7 @@ function handleReconnectSync(msg: any) {
     submittedSeats.value = new Set<number>();
     remoteSubmittedHands.value = new Map();
     isWaitingShowdown.value = false;
+    submittedAsSpecial.value = false;
     const dealStart = Number(deal?.createdAt || 0);
     const nowRef = Number(msg.serverTs || Date.now());
     if (dealStart > 0 && nowRef >= dealStart) {
@@ -2194,11 +2260,16 @@ function handleReconnectSync(msg: any) {
       const sNum = Number(s);
       submittedSeats.value.add(sNum);
       if (sub?.rawTiers?.front && sub?.rawTiers?.mid && sub?.rawTiers?.back) {
-        remoteSubmittedHands.value.set(sNum, sub.rawTiers);
+        remoteSubmittedHands.value.set(sNum, {
+          ...sub.rawTiers,
+          isSpecial: Boolean(sub.isSpecial || sub.rawTiers.specialHand),
+          specialHand: sub.rawTiers.specialHand || null,
+        });
         if (sNum === mySeat.value) {
           frontTier.value = sub.rawTiers.front;
           midTier.value = sub.rawTiers.mid;
           backTier.value = sub.rawTiers.back;
+          submittedAsSpecial.value = Boolean(sub.isSpecial || sub.rawTiers.specialHand);
         }
       }
     });
@@ -2311,6 +2382,7 @@ function dealNewMatch(forceReApply = false, overrideDeal?: any) {
   // 重置比水与结算状态
   hasCompared.value = false;
   isWaitingShowdown.value = false;
+  submittedAsSpecial.value = false;
   submittedSeats.value.clear();
   remoteSubmittedHands.value.clear();
   totalScore.value = 0;
@@ -2346,10 +2418,11 @@ function dealNewMatch(forceReApply = false, overrideDeal?: any) {
         const isMultiplayerRealtime = !props.isPracticeMode && Boolean(props.ws) && !isBookingScene.value;
         if (!hasCompared.value) {
           if (!isWaitingShowdown.value) {
-            if (!isExactTierCounts.value || (isWatering.value && !mySpecialHand.value)) {
+            const useAutoSp = Boolean(autoSpecialHand.value);
+            if (!isExactTierCounts.value || (isWatering.value && !useAutoSp)) {
               applyStrategy('optimal', false);
             }
-            handleCompare();
+            handleCompare(useAutoSp);
           }
           if (!isMultiplayerRealtime && !hasCompared.value) {
             executeShowdown();
@@ -2373,8 +2446,8 @@ function dealNewMatch(forceReApply = false, overrideDeal?: any) {
     }
   } catch {}
 
-  // 3. 若开局检测到特殊牌型，仅播放音效提醒，绝不自动打开弹窗遮挡扑克牌，保持手动理牌视角完全开阔
-  const special = detectSpecialHand(newPlayerCards.map(toSSSCard));
+  // 3. 仅当开局识别到【一条清龙 / 一条龙 / 六对半】时播放提醒音效；三同花/三顺子绝不提前剧透
+  const special = detectAutoSpecialHand(newPlayerCards.map(toSSSCard));
   if (special) {
     try { soundFX?.playVictory?.(); } catch {}
     haptics.victory();
@@ -2709,7 +2782,13 @@ function drawBoard() {
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(wateringDetail.value.reason, bannerX + 8, bannerY + bannerH / 2);
+    ctx.fillText(
+      mySpecialHand.value
+        ? `${wateringDetail.value.reason} (或直接点左侧「免摆」)`
+        : wateringDetail.value.reason,
+      bannerX + 8,
+      bannerY + bannerH / 2
+    );
 
     // Click to fix badge
     ctx.fillStyle = '#FEF08A';
@@ -2737,12 +2816,12 @@ function drawBoard() {
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`👑 特殊牌型：【${mySpecialHand.value.name}】(+${mySpecialHand.value.bonusWater}水)`, bannerX + 8, bannerY + bannerH / 2);
+    ctx.fillText(`👑 可免摆：【${mySpecialHand.value.name}】(+${mySpecialHand.value.bonusWater}分)`, bannerX + 8, bannerY + bannerH / 2);
 
     ctx.fillStyle = '#FEF08A';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('⚡ 免比通关 · 点击开牌', bannerX + bannerW - 8, bannerY + bannerH / 2);
+    ctx.fillText('点「免摆」直接结算 · 点「开牌比水」常规比水', bannerX + bannerW - 8, bannerY + bannerH / 2);
     ctx.restore();
   }
 
@@ -3293,7 +3372,13 @@ function executeShowdown(serverSettlement?: any, isReconnectSync = false) {
             myHand,
             { head: oppFront.map(toSSSCard), mid: oppMid.map(toSSSCard), tail: oppBack.map(toSSSCard) },
             oppSeat,
-            oppDisplayName
+            oppDisplayName,
+            {
+              myUseSpecial: Boolean(srv.specialMe) || submittedAsSpecial.value,
+              mySpecialOverride: srv.specialMe || null,
+              oppUseSpecial: Boolean(srv.specialOpp),
+              oppSpecialOverride: srv.specialOpp || null,
+            }
           )
         : null;
       const srvShot = Boolean(srv.isShot && (typeof srv.netWater !== 'number' || srv.netWater > 0));
@@ -3328,15 +3413,13 @@ function executeShowdown(serverSettlement?: any, isReconnectSync = false) {
       let oppFront = botHands.value[i]?.front || [];
       let oppMid = botHands.value[i]?.mid || [];
       let oppBack = botHands.value[i]?.back || [];
+      const rem = remoteSubmittedHands.value.get(oppSeat);
 
       // 若联机真人玩家已提交理牌，优先使用真人玩家真实提交的各墩牌型！
-      if (remoteSubmittedHands.value.has(oppSeat)) {
-        const rem = remoteSubmittedHands.value.get(oppSeat)!;
-        if (rem.front && rem.mid && rem.back) {
-          oppFront = rem.front;
-          oppMid = rem.mid;
-          oppBack = rem.back;
-        }
+      if (rem && rem.front && rem.mid && rem.back) {
+        oppFront = rem.front;
+        oppMid = rem.mid;
+        oppBack = rem.back;
       }
 
       const oppHand = {
@@ -3350,7 +3433,13 @@ function executeShowdown(serverSettlement?: any, isReconnectSync = false) {
         ? `${bNames[i] || `牌友${oppSeat + 1}`} (${rp.name})`
         : (bNames[i] || `牌友${oppSeat + 1}`);
 
-      const vsResult = compareTwoPlayers(myHand, oppHand, oppSeat, oppDisplayName);
+      const oppAll13 = [...oppHand.head, ...oppHand.mid, ...oppHand.tail];
+      const oppUseSpecial = rem ? Boolean(rem.isSpecial || rem.specialHand) : Boolean(detectAutoSpecialHand(oppAll13));
+      const vsResult = compareTwoPlayers(myHand, oppHand, oppSeat, oppDisplayName, {
+        myUseSpecial: submittedAsSpecial.value,
+        oppUseSpecial,
+        oppSpecialOverride: rem?.specialHand ?? undefined,
+      });
       if (vsResult.isShot && vsResult.finalWater > 0) shotCount++;
 
       oppResults.push({
@@ -3407,8 +3496,10 @@ function executeShowdown(serverSettlement?: any, isReconnectSync = false) {
   });
 }
 
-function handleCompare() {
+function handleCompare(useSpecial = false) {
   if (hasCompared.value || isWaitingShowdown.value) return;
+
+  const wantsSpecial = useSpecial === true;
 
   // 1. 开始比水才检查各牌墩扑克牌数量是否合规
   if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
@@ -3420,13 +3511,19 @@ function handleCompare() {
     return;
   }
 
-  // 2. 检查是否倒水相公 (特殊牌型免检倒水)
-  if (isWatering.value && !mySpecialHand.value) {
+  // 2. 点击【免摆】需确认有效特殊牌型；点击【开牌比水】则严格按常规牌型校验是否倒水
+  if (wantsSpecial && !mySpecialHand.value) {
+    showToast('⚠️ 当前摆牌尚未构成有效的免摆特殊牌型');
+    return;
+  }
+  if (!wantsSpecial && isWatering.value) {
     soundFX.playDaoshui();
     haptics.selection();
     showToast(wateringDetail.value.reason || '⚠️ 当前牌型倒水相公 (尾道需 >= 中道 >= 头道)，请调整后再比水！');
     return;
   }
+
+  submittedAsSpecial.value = wantsSpecial;
 
   // 3. 区分单机/练习与纯真人联机实时场：
   const isMultiplayerRealtime = !props.isPracticeMode && Boolean(props.ws) && !isBookingScene.value;
@@ -3436,7 +3533,7 @@ function handleCompare() {
     return;
   }
 
-  // 纯真人联机：向服务器广播自己已理好手牌并确认开牌比水
+  // 纯真人联机：向服务器广播自己已理好手牌并确认开牌比水/免摆
   isWaitingShowdown.value = true;
   submittedSeats.value.add(mySeat.value);
   saveLocalSnapshotNow();
@@ -3462,7 +3559,7 @@ function handleCompare() {
             mid: midTier.value,
             back: backTier.value,
           },
-          isSpecial: !!mySpecialHand.value,
+          isSpecial: wantsSpecial,
         },
         event: {
           action: 'shisanshui_submit_hand',
@@ -3670,7 +3767,11 @@ function onWsMessage(ev: MessageEvent) {
         const s = Number(evt.seat);
         submittedSeats.value.add(s);
         if (evt.rawTiers) {
-          remoteSubmittedHands.value.set(s, evt.rawTiers);
+          remoteSubmittedHands.value.set(s, {
+            ...evt.rawTiers,
+            isSpecial: Boolean(evt.isSpecial || evt.rawTiers.specialHand),
+            specialHand: evt.rawTiers.specialHand || null,
+          });
         }
       } else if (evt.action === 'shisanshui_all_submitted') {
         if (evt.submissions) {
@@ -3678,10 +3779,16 @@ function onWsMessage(ev: MessageEvent) {
             const sNum = Number(sKey);
             submittedSeats.value.add(sNum);
             if ((sub as any)?.rawTiers) {
-              remoteSubmittedHands.value.set(sNum, (sub as any).rawTiers);
-              if (sNum === mySeat.value && (!isExactTierCounts.value || !isWaitingShowdown.value)) {
-                const rt = (sub as any).rawTiers;
-                if (rt.front && rt.mid && rt.back) {
+              const rt = (sub as any).rawTiers;
+              const isSp = Boolean((sub as any).isSpecial || rt.specialHand);
+              remoteSubmittedHands.value.set(sNum, {
+                ...rt,
+                isSpecial: isSp,
+                specialHand: rt.specialHand || null,
+              });
+              if (sNum === mySeat.value) {
+                submittedAsSpecial.value = isSp;
+                if ((!isExactTierCounts.value || !isWaitingShowdown.value) && rt.front && rt.mid && rt.back) {
                   frontTier.value = rt.front;
                   midTier.value = rt.mid;
                   backTier.value = rt.back;
@@ -3692,9 +3799,11 @@ function onWsMessage(ev: MessageEvent) {
         }
         if (!hasCompared.value) {
           if (!isWaitingShowdown.value) {
-            if (!isExactTierCounts.value || (isWatering.value && !mySpecialHand.value)) {
+            const useAutoSp = Boolean(autoSpecialHand.value);
+            if (!isExactTierCounts.value || (isWatering.value && !useAutoSp)) {
               applyStrategy('optimal', false);
             }
+            submittedAsSpecial.value = useAutoSp;
             isWaitingShowdown.value = true;
           }
           executeShowdown(evt.settlement);

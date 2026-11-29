@@ -626,14 +626,18 @@ func TestMahjongDrawClearsStaleDiscard(t *testing.T) {
 }
 
 func TestShisanshuiTwoDeckSpecialHandsAndTimer(t *testing.T) {
-	// 1. three_quads with 5-of-a-kind + two 4-of-a-kind
+	// 1. three_quads has been removed: 5-of-a-kind + two 4-of-a-kind must NOT trigger special hands; must split into 3-5-5
 	hQuads := []Card{
 		makeTestCard("q1", 14, "♠"), makeTestCard("q2", 14, "♥"), makeTestCard("q3", 14, "♣"), makeTestCard("q4", 14, "♦"), makeTestCard("q5", 14, "♠"),
 		makeTestCard("k1", 13, "♠"), makeTestCard("k2", 13, "♥"), makeTestCard("k3", 13, "♣"), makeTestCard("k4", 13, "♦"),
 		makeTestCard("n1", 9, "♠"), makeTestCard("n2", 9, "♥"), makeTestCard("n3", 9, "♣"), makeTestCard("n4", 9, "♦"),
 	}
-	if sp := detectSSSSpecialHand(hQuads); sp == nil || sp.Type != "three_quads" {
-		t.Fatalf("expected three_quads for 5+4+4 hand, got %+v", sp)
+	if sp := detectSSSSpecialHand(hQuads); sp != nil {
+		t.Fatalf("expected nil after removing three_quads for 5+4+4 hand, got %+v", sp)
+	}
+	layQuads := autoArrangeThirteen(hQuads)
+	if layQuads.SpecialHand != nil || len(layQuads.Head) != 3 || len(layQuads.Mid) != 5 || len(layQuads.Tail) != 5 || isFoulHand(layQuads.Head, layQuads.Mid, layQuads.Tail) {
+		t.Fatalf("expected valid non-foul 3-5-5 layout for 5+4+4 hand, got %+v", layQuads)
 	}
 
 	// 2. 6-8 of same rank in 8-player mode must NOT trigger special hands; must split into 3-5-5
@@ -929,7 +933,7 @@ func TestYansanUnbeatableTier1AndMaxOppCards(t *testing.T) {
 	}
 }
 
-func TestShisanshuiThreeFlushesAndStraightsNonFoul(t *testing.T) {
+func TestShisanshuiArrangedThreeFlushesAndStraights(t *testing.T) {
 	cards := []Card{
 		makeTestCard("sA", 14, "♠"), makeTestCard("sK", 13, "♠"), makeTestCard("sQ", 12, "♠"),
 		makeTestCard("s10", 10, "♠"), makeTestCard("s9", 9, "♠"), makeTestCard("s7", 7, "♠"),
@@ -944,12 +948,17 @@ func TestShisanshuiThreeFlushesAndStraightsNonFoul(t *testing.T) {
 			cards[i].SuitVal = 3
 		}
 	}
-	ok, lay := checkThreeFlushesLayout(cards)
-	if !ok || lay == nil {
-		t.Fatalf("expected valid 8+5 three_flushes layout")
+	// 三同花不可在原始 13 张直接自动识别免摆
+	if sp := detectSSSSpecialHand(cards); sp != nil {
+		t.Fatalf("expected nil auto special for unarranged three_flushes, got %+v", sp)
 	}
-	if isFoulHand(lay.Head, lay.Mid, lay.Tail) {
-		t.Fatalf("expected non-foul three_flushes layout, got foul")
+	// 手动摆出 3/5/5 同花后才会识别三同花 (+6)
+	head := cards[5:8]
+	mid := cards[8:13]
+	tail := cards[0:5]
+	spArr := detectSSSArrangedSpecialHand(head, mid, tail)
+	if spArr == nil || spArr.Type != "three_flushes" || spArr.BonusWater != 6 {
+		t.Fatalf("expected arranged three_flushes (+6), got %+v", spArr)
 	}
 }
 
@@ -973,73 +982,45 @@ func TestShisanshuiUpdatedSpecialHands(t *testing.T) {
 		return c
 	}
 
-	// 1. 凑一色与全大/全小均已移除：普通全红且全大牌不应再触发特殊牌型
-	hAllRedAllBig := []Card{
-		mk("r1", 14, "♥"), mk("r2", 14, "♥"), mk("r3", 14, "♦"),
-		mk("r4", 13, "♥"), mk("r5", 12, "♦"),
-		mk("r6", 11, "♥"), mk("r7", 11, "♦"),
-		mk("r8", 10, "♥"), mk("r9", 10, "♦"),
-		mk("r10", 9, "♥"),
-		mk("r11", 8, "♥"), mk("r12", 8, "♦"), mk("r13", 8, "♦"),
+	// 1. 保留：一条清龙 (52)、一条龙 (26)；移除：十二皇族、三同花顺、三铁支
+	var supremeDragon []Card
+	var mixedDragon []Card
+	for r := 2; r <= 14; r++ {
+		supremeDragon = append(supremeDragon, mk("sd"+itoa(r), r, "♠"))
+		sym := "♠"
+		if r%2 == 1 {
+			sym = "♥"
+		}
+		mixedDragon = append(mixedDragon, mk("md"+itoa(r), r, sym))
 	}
-	if sp := detectSSSSpecialHand(hAllRedAllBig); sp != nil {
-		t.Fatalf("expected nil after removing 凑一色/全大, got %+v", sp)
+	if sp := detectSSSSpecialHand(supremeDragon); sp == nil || sp.Type != "supreme_dragon" || sp.Name != "一条清龙" || sp.BonusWater != 52 {
+		t.Fatalf("expected 一条清龙 52 water, got %+v", sp)
 	}
-	hAllSmall := []Card{
-		mk("s1", 2, "♠"), mk("s2", 2, "♥"), mk("s3", 2, "♣"), mk("s4", 3, "♦"),
-		mk("s5", 4, "♠"), mk("s6", 4, "♥"), mk("s7", 5, "♣"),
-		mk("s8", 6, "♦"), mk("s9", 6, "♠"), mk("s10", 7, "♥"),
-		mk("s11", 8, "♣"), mk("s12", 8, "♦"), mk("s13", 8, "♠"),
-	}
-	if sp := detectSSSSpecialHand(hAllSmall); sp != nil {
-		t.Fatalf("expected nil after removing 全小, got %+v", sp)
+	if sp := detectSSSSpecialHand(mixedDragon); sp == nil || sp.Type != "dragon" || sp.Name != "一条龙" || sp.BonusWater != 26 {
+		t.Fatalf("expected 一条龙 26 water, got %+v", sp)
 	}
 
-	// 2. 三同花带 1 个同花顺 (+11水)，包括 8+5 同花色隐藏同花顺提取
-	hThreeFlush1SF := []Card{
-		mk("sf1", 14, "♠"), mk("sf2", 10, "♠"), mk("sf3", 9, "♠"), mk("sf4", 8, "♠"),
-		mk("sf5", 7, "♠"), mk("sf6", 6, "♠"), mk("sf7", 4, "♠"), mk("sf8", 2, "♠"),
-		mk("hf1", 13, "♥"), mk("hf2", 11, "♥"), mk("hf3", 9, "♥"), mk("hf4", 5, "♥"), mk("hf5", 3, "♥"),
+	twelveRoyals := []Card{
+		mk("r1", 11, "♠"), mk("r2", 12, "♠"), mk("r3", 13, "♠"), mk("r4", 14, "♠"),
+		mk("r5", 11, "♥"), mk("r6", 12, "♥"), mk("r7", 13, "♥"), mk("r8", 14, "♥"),
+		mk("r9", 11, "♣"), mk("r10", 12, "♣"), mk("r11", 13, "♣"), mk("r12", 14, "♣"),
+		mk("r13", 2, "♦"),
 	}
-	sp1 := detectSSSSpecialHand(hThreeFlush1SF)
-	if sp1 == nil || sp1.Type != "three_flushes" || sp1.BonusWater != 11 {
-		t.Fatalf("expected three_flushes +11 water for hidden 1 SF in 8+5, got %+v", sp1)
-	}
-
-	// 3. 三同花带双同花顺 (+16水)
-	hThreeFlush2SF := []Card{
-		mk("a1", 14, "♠"), mk("a2", 13, "♠"), mk("a3", 12, "♠"), mk("a4", 11, "♠"), mk("a5", 10, "♠"),
-		mk("b1", 7, "♥"), mk("b2", 6, "♥"), mk("b3", 5, "♥"), mk("b4", 4, "♥"), mk("b5", 3, "♥"),
-		mk("c1", 14, "♣"), mk("c2", 9, "♣"), mk("c3", 2, "♣"),
-	}
-	sp2 := detectSSSSpecialHand(hThreeFlush2SF)
-	if sp2 == nil || sp2.Type != "three_flushes" || sp2.BonusWater != 16 {
-		t.Fatalf("expected three_flushes +16 water for 2 SFs, got %+v", sp2)
+	if sp := detectSSSSpecialHand(twelveRoyals); sp != nil {
+		t.Fatalf("expected nil after removing 十二皇族, got %+v", sp)
 	}
 
-	// 4. 三顺子带 1 个低花色同花顺 (+11水)：即便同点数有黑桃存在，也不能截胡破坏方块同花顺
-	hThreeStraight1SF := []Card{
-		mk("d1", 10, "♦"), mk("d2", 9, "♦"), mk("d3", 8, "♦"), mk("d4", 7, "♦"), mk("d5", 6, "♦"),
-		mk("m1", 10, "♠"), mk("m2", 9, "♥"), mk("m3", 8, "♣"), mk("m4", 7, "♠"), mk("m5", 6, "♥"),
-		mk("h1", 4, "♣"), mk("h2", 3, "♠"), mk("h3", 2, "♥"),
+	threeQuads := []Card{
+		mk("q1a", 14, "♠"), mk("q1b", 14, "♥"), mk("q1c", 14, "♣"), mk("q1d", 14, "♦"),
+		mk("q2a", 10, "♠"), mk("q2b", 10, "♥"), mk("q2c", 10, "♣"), mk("q2d", 10, "♦"),
+		mk("q3a", 6, "♠"), mk("q3b", 6, "♥"), mk("q3c", 6, "♣"), mk("q3d", 6, "♦"),
+		mk("s1", 3, "♠"),
 	}
-	sp3 := detectSSSSpecialHand(hThreeStraight1SF)
-	if sp3 == nil || sp3.Type != "three_straights" || sp3.BonusWater != 11 {
-		t.Fatalf("expected three_straights +11 water with ♦ straight flush, got %+v", sp3)
-	}
-
-	// 5. 三顺子带双同花顺 (+16水)
-	hThreeStraight2SF := []Card{
-		mk("a1", 14, "♠"), mk("a2", 13, "♠"), mk("a3", 12, "♠"), mk("a4", 11, "♠"), mk("a5", 10, "♠"),
-		mk("b1", 8, "♥"), mk("b2", 7, "♥"), mk("b3", 6, "♥"), mk("b4", 5, "♥"), mk("b5", 4, "♥"),
-		mk("c1", 5, "♣"), mk("c2", 4, "♦"), mk("c3", 3, "♣"),
-	}
-	sp4 := detectSSSSpecialHand(hThreeStraight2SF)
-	if sp4 == nil || sp4.Type != "three_straights" || sp4.BonusWater != 16 {
-		t.Fatalf("expected three_straights +16 water for 2 SFs, got %+v", sp4)
+	if sp := detectSSSSpecialHand(threeQuads); sp != nil {
+		t.Fatalf("expected nil after removing 三铁支, got %+v", sp)
 	}
 
-	// 6. 六对半带四条 (+10水) 与 六对半带双四条 (+14水)
+	// 2. 六对半带四条与五对三条统一 6 分，不点击免摆走常规比牌可拿到铁支奖励水数
 	hSixPairs1Quad := []Card{
 		mk("q1", 14, "♠"), mk("q2", 14, "♥"), mk("q3", 14, "♣"), mk("q4", 14, "♦"),
 		mk("p1a", 12, "♠"), mk("p1b", 12, "♥"),
@@ -1049,23 +1030,34 @@ func TestShisanshuiUpdatedSpecialHands(t *testing.T) {
 		mk("s1", 3, "♠"),
 	}
 	sp5, lay5 := detectSSSSpecialHandWithLayout(hSixPairs1Quad)
-	if sp5 == nil || sp5.Type != "six_and_half_pairs" || sp5.BonusWater != 10 || lay5 == nil || isFoulHand(lay5.Head, lay5.Mid, lay5.Tail) {
-		t.Fatalf("expected six_and_half_pairs +10 water with non-foul layout, got sp=%+v lay=%+v", sp5, lay5)
+	if sp5 == nil || sp5.Type != "six_and_half_pairs" || sp5.BonusWater != 6 || lay5 == nil || isFoulHand(lay5.Head, lay5.Mid, lay5.Tail) {
+		t.Fatalf("expected six_and_half_pairs 6 water with non-foul layout, got sp=%+v lay=%+v", sp5, lay5)
 	}
 
-	hSixPairs2Quads := []Card{
-		mk("q1a", 13, "♠"), mk("q1b", 13, "♥"), mk("q1c", 13, "♣"), mk("q1d", 13, "♦"),
-		mk("q2a", 9, "♠"), mk("q2b", 9, "♥"), mk("q2c", 9, "♣"), mk("q2d", 9, "♦"),
-		mk("p1a", 7, "♠"), mk("p1b", 7, "♥"),
-		mk("p2a", 4, "♣"), mk("p2b", 4, "♦"),
-		mk("s1", 2, "♠"),
+	// 放弃免摆（IsSpecial: false）时按正常牌型比牌计分（尾道四条 +4 水，打枪 ×2 等正常生效）
+	prepQuadOptOut := prepareSSSPlayer(0, "p0", ShisanshuiSubmission{
+		Seat:      0,
+		IsSpecial: false,
+		Tiers:     &SSSTiers{Head: lay5.Head, Mid: lay5.Mid, Tail: lay5.Tail},
+	})
+	prepWeak := prepareSSSPlayer(1, "p1", ShisanshuiSubmission{
+		Seat:      1,
+		IsSpecial: false,
+		Tiers: &SSSTiers{
+			Head: []Card{mk("w1", 7, "♠"), mk("w2", 4, "♥"), mk("w3", 2, "♣")},
+			Mid:  []Card{mk("w4", 11, "♠"), mk("w5", 9, "♦"), mk("w6", 7, "♥"), mk("w7", 5, "♣"), mk("w8", 3, "♦")},
+			Tail: []Card{mk("w9", 13, "♠"), mk("w10", 13, "♥"), mk("w11", 6, "♣"), mk("w12", 4, "♦"), mk("w13", 2, "♠")},
+		},
+	})
+	if prepQuadOptOut.isSpecial || prepQuadOptOut.specialHand != nil {
+		t.Fatalf("expected opt-out IsSpecial:false not to set specialHand")
 	}
-	sp6, lay6 := detectSSSSpecialHandWithLayout(hSixPairs2Quads)
-	if sp6 == nil || sp6.Type != "six_and_half_pairs" || sp6.BonusWater != 14 || lay6 == nil || isFoulHand(lay6.Head, lay6.Mid, lay6.Tail) {
-		t.Fatalf("expected six_and_half_pairs +14 water for 2 quads, got sp=%+v lay=%+v", sp6, lay6)
+	netNormal, _, _, _ := compareTwoSSSPlayers(prepQuadOptOut, prepWeak)
+	if netNormal == 6 || netNormal < 8 {
+		t.Fatalf("expected normal comparison for quad opt-out (>6, including quad bonus), got %d", netNormal)
 	}
 
-	// 7. 五对三条带四条 (+12水) 与 带双四条 (+15水)
+	// 3. 五对三条（含带四条）统一 6 分
 	hFiveOne1Quad := []Card{
 		mk("q1", 11, "♠"), mk("q2", 11, "♥"), mk("q3", 11, "♣"), mk("q4", 11, "♦"),
 		mk("t1", 9, "♠"), mk("t2", 9, "♥"), mk("t3", 9, "♣"),
@@ -1074,30 +1066,38 @@ func TestShisanshuiUpdatedSpecialHands(t *testing.T) {
 		mk("p3a", 3, "♠"), mk("p3b", 3, "♦"),
 	}
 	sp7, lay7 := detectSSSSpecialHandWithLayout(hFiveOne1Quad)
-	if sp7 == nil || sp7.Type != "five_pairs_one_triplet" || sp7.BonusWater != 12 || lay7 == nil || isFoulHand(lay7.Head, lay7.Mid, lay7.Tail) {
-		t.Fatalf("expected five_pairs_one_triplet +12 water for 1 quad, got sp=%+v lay=%+v", sp7, lay7)
+	if sp7 == nil || sp7.Type != "five_pairs_one_triplet" || sp7.BonusWater != 6 || lay7 == nil || isFoulHand(lay7.Head, lay7.Mid, lay7.Tail) {
+		t.Fatalf("expected five_pairs_one_triplet 6 water, got sp=%+v lay=%+v", sp7, lay7)
 	}
 
-	hFiveOne2Quads := []Card{
-		mk("q1a", 14, "♠"), mk("q1b", 14, "♥"), mk("q1c", 14, "♣"), mk("q1d", 14, "♦"),
-		mk("q2a", 10, "♠"), mk("q2b", 10, "♥"), mk("q2c", 10, "♣"), mk("q2d", 10, "♦"),
-		mk("t1", 6, "♠"), mk("t2", 6, "♥"), mk("t3", 6, "♣"),
-		mk("p1a", 3, "♠"), mk("p1b", 3, "♦"),
+	// 4. 三顺子/三同花带同花顺：未摆出时不触发免摆；摆出后点免摆为 6 分；点开牌比水按正常同花顺加分
+	sfHead := []Card{mk("h1", 2, "♠"), mk("h2", 3, "♠"), mk("h3", 4, "♠")}
+	sfMid := []Card{mk("m1", 2, "♥"), mk("m2", 3, "♥"), mk("m3", 4, "♥"), mk("m4", 5, "♥"), mk("m5", 6, "♥")}
+	sfTail := []Card{mk("t1", 10, "♣"), mk("t2", 11, "♣"), mk("t3", 12, "♣"), mk("t4", 13, "♣"), mk("t5", 14, "♣")}
+	allSF := append(append(append([]Card{}, sfHead...), sfMid...), sfTail...)
+	if spAuto := detectSSSSpecialHand(allSF); spAuto != nil {
+		t.Fatalf("expected nil auto special before arranging three_flushes/three_straights, got %+v", spAuto)
 	}
-	sp8, lay8 := detectSSSSpecialHandWithLayout(hFiveOne2Quads)
-	if sp8 == nil || sp8.Type != "five_pairs_one_triplet" || sp8.BonusWater != 15 || lay8 == nil || isFoulHand(lay8.Head, lay8.Mid, lay8.Tail) {
-		t.Fatalf("expected five_pairs_one_triplet +15 water for 2 quads, got sp=%+v lay=%+v", sp8, lay8)
+	if spArr := detectSSSSpecialHandForLayout(sfHead, sfMid, sfTail); spArr == nil || spArr.BonusWater != 6 {
+		t.Fatalf("expected arranged special (+6) after placing 3/5/5 tiers, got %+v", spArr)
 	}
-
-	// 8. 同时满足六对半(6水)与三同花带同花顺(11水)时，必须优先取高水数 三同花带同花顺(+11水)
-	hOverlap := []Card{
-		mk("s1", 14, "♠"), mk("s2", 13, "♠"), mk("s3", 12, "♠"), mk("s4", 11, "♠"), mk("s5", 10, "♠"),
-		mk("h1", 14, "♥"), mk("h2", 13, "♥"), mk("h3", 12, "♥"), mk("h4", 11, "♥"), mk("h5", 9, "♥"),
-		mk("c1", 10, "♣"), mk("c2", 9, "♣"), mk("c3", 8, "♣"),
+	prepSFArrSpecial := prepareSSSPlayer(0, "p0", ShisanshuiSubmission{
+		Seat:      0,
+		IsSpecial: true,
+		Tiers:     &SSSTiers{Head: sfHead, Mid: sfMid, Tail: sfTail},
+	})
+	wSpecial, _, _, _ := compareTwoSSSPlayers(prepSFArrSpecial, prepWeak)
+	if wSpecial != 6 {
+		t.Fatalf("expected +6 water when claiming arranged special, got %d", wSpecial)
 	}
-	sp9 := detectSSSSpecialHand(hOverlap)
-	if sp9 == nil || sp9.Type != "three_flushes" || sp9.BonusWater != 11 {
-		t.Fatalf("expected highest water three_flushes(+11) over six_and_half_pairs(+6), got %+v", sp9)
+	prepSFArrNormal := prepareSSSPlayer(0, "p0", ShisanshuiSubmission{
+		Seat:      0,
+		IsSpecial: false,
+		Tiers:     &SSSTiers{Head: sfHead, Mid: sfMid, Tail: sfTail},
+	})
+	wNormal, _, _, _ := compareTwoSSSPlayers(prepSFArrNormal, prepWeak)
+	if wNormal <= 6 {
+		t.Fatalf("expected normal tier scoring (>6) when forfeiting 免摆 on hand with straight flushes, got %d", wNormal)
 	}
 }
 

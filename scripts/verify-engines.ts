@@ -13,6 +13,8 @@ import {
 import { getSceneRequiredCoins } from '../src/games/index.ts';
 import {
   SSSCard,
+  detectAutoSpecialHand,
+  detectArrangedSpecialHand,
   detectSpecialHand,
   isFoulHand,
   compareTwoPlayers,
@@ -376,12 +378,16 @@ function runYansanTests() {
 }
 
 function runShisanshuiTests() {
-  // 1. Special hands detection
+  // 1. Auto special hands detection: 一条清龙(52), 一条龙(26), 六对半/五对三条(6)
   const supremeDragon = Array.from({ length: 13 }, (_, i) => sCard(i + 2, '♠'));
-  assert.equal(detectSpecialHand(supremeDragon)?.name, '至尊青龙');
+  const supRes = detectAutoSpecialHand(supremeDragon);
+  assert.equal(supRes?.name, '一条清龙');
+  assert.equal(supRes?.bonusWater, 52);
 
   const mixedDragon = Array.from({ length: 13 }, (_, i) => sCard(i + 2, i % 2 === 0 ? '♠' : '♥'));
-  assert.equal(detectSpecialHand(mixedDragon)?.name, '一条龙');
+  const drgRes = detectAutoSpecialHand(mixedDragon);
+  assert.equal(drgRes?.name, '一条龙');
+  assert.equal(drgRes?.bonusWater, 26);
 
   const sixAndHalfPairs: SSSCard[] = [
     sCard(2, '♠'), sCard(2, '♥'),
@@ -392,7 +398,34 @@ function runShisanshuiTests() {
     sCard(12, '♠'), sCard(12, '♥'),
     sCard(14, '♣'),
   ];
-  assert.equal(detectSpecialHand(sixAndHalfPairs)?.name, '六对半');
+  const sixRes = detectAutoSpecialHand(sixAndHalfPairs);
+  assert.equal(sixRes?.name, '六对半');
+  assert.equal(sixRes?.bonusWater, 6);
+
+  // 六对半带四条、五对三条（含带四条）统一为 6 分
+  const sixPairsWithQuad: SSSCard[] = [
+    sCard(14, '♠'), sCard(14, '♥'), sCard(14, '♣'), sCard(14, '♦'),
+    sCard(12, '♠'), sCard(12, '♥'),
+    sCard(10, '♣'), sCard(10, '♦'),
+    sCard(8, '♠'), sCard(8, '♥'),
+    sCard(5, '♣'), sCard(5, '♦'),
+    sCard(3, '♠'),
+  ];
+  const sixQuadRes = detectSpecialHand(sixPairsWithQuad);
+  assert.equal(sixQuadRes?.type, 'six_and_half_pairs');
+  assert.equal(sixQuadRes?.bonusWater, 6);
+
+  const fivePairsOneTrip: SSSCard[] = [
+    sCard(11, '♠'), sCard(11, '♥'), sCard(11, '♣'),
+    sCard(9, '♠'), sCard(9, '♥'),
+    sCard(7, '♠'), sCard(7, '♥'),
+    sCard(5, '♣'), sCard(5, '♦'),
+    sCard(4, '♠'), sCard(4, '♥'),
+    sCard(3, '♣'), sCard(3, '♦'),
+  ];
+  const fpRes = detectSpecialHand(fivePairsOneTrip);
+  assert.equal(fpRes?.type, 'five_pairs_one_triplet');
+  assert.equal(fpRes?.bonusWater, 6);
 
   // 2. Foul hand detection (head stronger than mid)
   const head = [sCard(14, '♠'), sCard(14, '♥'), sCard(14, '♣')];
@@ -429,33 +462,59 @@ function runShisanshuiTests() {
   const cycleAfter = getToday0600CycleInfo(after0600);
   assert.equal(cycleAfter.latestCycleKey, '2026-05-10_0600');
 
-  // 5. Twelve Royals (12 cards >= J + 1 low card) & Three Straight Flushes
+  // 5. Removed special hands (十二皇族、三铁支、三同花顺独立加分) must NOT auto-trigger
   const twelveRoyals = [
     sCard(11, '♠'), sCard(12, '♠'), sCard(13, '♠'), sCard(14, '♠'),
     sCard(11, '♥'), sCard(12, '♥'), sCard(13, '♥'), sCard(14, '♥'),
     sCard(11, '♣'), sCard(12, '♣'), sCard(13, '♣'), sCard(14, '♣'),
     sCard(2, '♦'),
   ];
-  assert.equal(detectSpecialHand(twelveRoyals)?.type, 'twelve_royals', '12 royals + 1 non-royal must be detected');
+  assert.equal(detectAutoSpecialHand(twelveRoyals), null, '12 royals must no longer be detected');
 
+  const threeQuads = [
+    sCard(14, '♠'), sCard(14, '♥'), sCard(14, '♣'), sCard(14, '♦'),
+    sCard(10, '♠'), sCard(10, '♥'), sCard(10, '♣'), sCard(10, '♦'),
+    sCard(6, '♠'), sCard(6, '♥'), sCard(6, '♣'), sCard(6, '♦'),
+    sCard(3, '♠'),
+  ];
+  assert.equal(detectAutoSpecialHand(threeQuads), null, 'three_quads must no longer be detected');
+
+  // 三同花、三顺子（含同花顺）在未摆出时不触发自动免摆；只有按头3/中5/尾5摆出后才触发 6 分免摆
   const threeSF = [
     sCard(2, '♠'), sCard(3, '♠'), sCard(4, '♠'),
     sCard(2, '♥'), sCard(3, '♥'), sCard(4, '♥'), sCard(5, '♥'), sCard(6, '♥'),
     sCard(10, '♣'), sCard(11, '♣'), sCard(12, '♣'), sCard(13, '♣'), sCard(14, '♣'),
   ];
-  assert.equal(detectSpecialHand(threeSF)?.type, 'three_straight_flushes', '3 straight flushes must be detected ahead of 3 flushes');
+  assert.equal(detectAutoSpecialHand(threeSF), null, 'Unarranged 3-flush/3-straight hand must NOT auto-detect special');
+  const arrThreeSF = detectArrangedSpecialHand(threeSF.slice(0, 3), threeSF.slice(3, 8), threeSF.slice(8, 13));
+  assert.equal(arrThreeSF?.type, 'three_flushes', 'Arranged 3 flushes (with SF) must trigger three_flushes');
+  assert.equal(arrThreeSF?.bonusWater, 6, 'Arranged three_flushes must be +6');
 
-  // 6. Special vs special difference (36 vs 26 = +10) & Shot bonus-not-doubled check
+  const threeStraightsCards = {
+    head: [sCard(2, '♠'), sCard(3, '♥'), sCard(4, '♣')],
+    mid: [sCard(4, '♠'), sCard(5, '♠'), sCard(6, '♠'), sCard(7, '♠'), sCard(8, '♠')],
+    tail: [sCard(9, '♥'), sCard(10, '♣'), sCard(11, '♦'), sCard(12, '♠'), sCard(13, '♥')],
+  };
+  assert.equal(
+    detectAutoSpecialHand([...threeStraightsCards.head, ...threeStraightsCards.mid, ...threeStraightsCards.tail]),
+    null,
+    'Unarranged 3-straights must NOT auto-detect special'
+  );
+  const arrThreeStr = detectArrangedSpecialHand(threeStraightsCards.head, threeStraightsCards.mid, threeStraightsCards.tail);
+  assert.equal(arrThreeStr?.type, 'three_straights');
+  assert.equal(arrThreeStr?.bonusWater, 6);
+
+  // 6. Special vs special difference (52 vs 26 = +26) & Shot bonus check
   const spVsSp = compareTwoPlayers(
     { head: supremeDragon.slice(0, 3), mid: supremeDragon.slice(3, 8), tail: supremeDragon.slice(8, 13) },
     { head: mixedDragon.slice(0, 3), mid: mixedDragon.slice(3, 8), tail: mixedDragon.slice(8, 13) },
     1,
     '对手'
   );
-  assert.equal(spVsSp.finalWater, 10, 'Supreme Dragon (36) vs Dragon (26) must yield +10');
+  assert.equal(spVsSp.finalWater, 26, 'Supreme Dragon (52) vs Dragon (26) must yield +26');
 
   const shotWithHeadTrip = {
-    head: [sCard(10, '♠'), sCard(10, '♥'), sCard(10, '♣')], // 冲三 +2 bonus (+3 total on head)
+    head: [sCard(10, '♠'), sCard(10, '♥'), sCard(10, '♣')],
     mid: [sCard(11, '♠'), sCard(11, '♥'), sCard(11, '♣'), sCard(4, '♦'), sCard(5, '♠')],
     tail: [sCard(14, '♠'), sCard(14, '♥'), sCard(14, '♣'), sCard(13, '♠'), sCard(13, '♥')],
   };
@@ -466,9 +525,9 @@ function runShisanshuiTests() {
 
   // Exact user scenario: Head (+1), Mid Full House (+2), Tail Quads (+4) => raw 7 => shot 14
   const sevenWaterHand = {
-    head: [sCard(14, '♠'), sCard(14, '♥'), sCard(9, '♣')], // 对A (+1)
-    mid: [sCard(10, '♠'), sCard(10, '♥'), sCard(10, '♣'), sCard(6, '♦'), sCard(6, '♠')], // 葫芦 (+2)
-    tail: [sCard(13, '♠'), sCard(13, '♥'), sCard(13, '♣'), sCard(13, '♦'), sCard(5, '♠')], // 铁支 (+4)
+    head: [sCard(14, '♠'), sCard(14, '♥'), sCard(9, '♣')],
+    mid: [sCard(10, '♠'), sCard(10, '♥'), sCard(10, '♣'), sCard(6, '♦'), sCard(6, '♠')],
+    tail: [sCard(13, '♠'), sCard(13, '♥'), sCard(13, '♣'), sCard(13, '♦'), sCard(5, '♠')],
   };
   const sevenShotRes = compareTwoPlayers(sevenWaterHand, weak, 2, '人机2');
   assert.equal(sevenShotRes.isShot, true);
@@ -482,23 +541,29 @@ function runShisanshuiTests() {
   assert.equal(sevenShotReverse.finalWater, -14, 'Reverse matchup must be symmetric (-14)');
   assert.equal(sevenShotRes.finalWater + sevenShotReverse.finalWater, 0, 'Matchup must remain zero-sum');
 
-  // 7. Two-deck Three Flushes (8+5 split) & Three Straights non-foul detection
-  const threeFlushes85: SSSCard[] = [
-    sCard(14, '♠', 'a'), sCard(13, '♠', 'a'), sCard(12, '♠', 'a'), sCard(10, '♠', 'a'), sCard(9, '♠', 'a'),
-    sCard(7, '♠', 'a'), sCard(5, '♠', 'a'), sCard(2, '♠', 'a'),
-    sCard(11, '♥', 'a'), sCard(9, '♥', 'a'), sCard(6, '♥', 'a'), sCard(4, '♥', 'a'), sCard(3, '♥', 'a'),
-  ];
-  const sp3Flush = detectSpecialHand(threeFlushes85);
-  assert.equal(sp3Flush?.type, 'three_flushes', '8+5 split must detect three_flushes');
-  if (sp3Flush?.recommendedLayout) {
-    assert.equal(
-      isFoulHand(sp3Flush.recommendedLayout.head, sp3Flush.recommendedLayout.mid, sp3Flush.recommendedLayout.tail),
-      false,
-      'three_flushes recommendedLayout must not foul'
-    );
-  }
+  // 7. Opt-out regression tests: 放弃【免摆】直接点【开牌比水】按正常牌型计分
+  const quadSixLayout = sixQuadRes!.recommendedLayout!;
+  assert.equal(
+    isFoulHand(quadSixLayout.head, quadSixLayout.mid, quadSixLayout.tail),
+    false,
+    'six_and_half_pairs with quad recommendedLayout must not foul'
+  );
+  const sixQuadSpecialCmp = compareTwoPlayers(quadSixLayout, weak, 1, '免摆测试', { myUseSpecial: true, oppUseSpecial: false });
+  assert.equal(sixQuadSpecialCmp.finalWater, 6, 'Clicking 免摆 on six_and_half_pairs with quad must win +6');
+  const sixQuadNormalCmp = compareTwoPlayers(quadSixLayout, weak, 1, '正常比水测试', { myUseSpecial: false, oppUseSpecial: false });
+  assert(sixQuadNormalCmp.finalWater > 6, `Forfeiting 免摆 on quad six_and_half_pairs must score normal quads+shotgun (>6), got ${sixQuadNormalCmp.finalWater}`);
 
-  // 8. Negative special-hand per-tier display split must use symmetric truncation (-10 -> -3, -3, -4)
+  const sfArrangedHand = {
+    head: threeSF.slice(0, 3),
+    mid: threeSF.slice(3, 8),
+    tail: threeSF.slice(8, 13),
+  };
+  const sfOptInCmp = compareTwoPlayers(sfArrangedHand, weak, 1, '三同花免摆', { myUseSpecial: true, oppUseSpecial: false });
+  assert.equal(sfOptInCmp.finalWater, 6, 'Clicking 免摆 on arranged three_flushes with SFs must win +6');
+  const sfOptOutCmp = compareTwoPlayers(sfArrangedHand, weak, 1, '三同花放弃免摆', { myUseSpecial: false, oppUseSpecial: false });
+  assert(sfOptOutCmp.finalWater > 6, `Forfeiting 免摆 on arranged 3-flush with SFs must score SF bonuses (>6), got ${sfOptOutCmp.finalWater}`);
+
+  // 8. Negative special-hand per-tier display split must use symmetric truncation (-52 -> -17, -17, -18)
   const regularHandForNegTest = {
     head: weak.head,
     mid: weak.mid,
@@ -509,9 +574,9 @@ function runShisanshuiTests() {
     mid: supremeDragon.slice(3, 8),
     tail: supremeDragon.slice(8, 13),
   };
-  const negSpecialVs = compareTwoPlayers(regularHandForNegTest, oppSupremeDragon, 1, '至尊青龙对手');
-  assert.equal(negSpecialVs.finalWater, -36);
-  assert.equal(negSpecialVs.tiers.reduce((sum, t) => sum + t.netWater, 0), -36);
+  const negSpecialVs = compareTwoPlayers(regularHandForNegTest, oppSupremeDragon, 1, '一条清龙对手');
+  assert.equal(negSpecialVs.finalWater, -52);
+  assert.equal(negSpecialVs.tiers.reduce((sum, t) => sum + t.netWater, 0), -52);
 
   const oppMixedDragon = {
     head: mixedDragon.slice(0, 3),
@@ -539,13 +604,13 @@ function runShisanshuiTests() {
     'Negative -6 special-hand display split must be [-2, -2, -2]'
   );
 
-  // Special-vs-special negative difference (26 vs 36 = -10 -> [-3, -3, -4])
-  const spVsSpNeg = compareTwoPlayers(oppMixedDragon, oppSupremeDragon, 1, '青龙对手');
-  assert.equal(spVsSpNeg.finalWater, -10);
+  // Special-vs-special negative difference (26 vs 52 = -26 -> [-8, -8, -10])
+  const spVsSpNeg = compareTwoPlayers(oppMixedDragon, oppSupremeDragon, 1, '清龙对手');
+  assert.equal(spVsSpNeg.finalWater, -26);
   assert.deepEqual(
     spVsSpNeg.tiers.map((t) => t.netWater),
-    [-3, -3, -4],
-    'Special-vs-special -10 display split must truncate symmetrically (-3, -3, -4)'
+    [-8, -8, -10],
+    'Special-vs-special -26 display split must truncate symmetrically (-8, -8, -10)'
   );
 }
 
