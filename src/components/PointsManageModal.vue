@@ -252,7 +252,7 @@
         <template v-else-if="activeTab === 'history'">
           <div class="w-full h-full flex flex-col justify-between p-2.5 rounded-2xl bg-[#FFFDF8] border border-[#D8C7B0] overflow-hidden space-y-2">
             <!-- Filter Pills -->
-            <div class="flex items-center justify-between text-xs text-[#6B5744] shrink-0">
+            <div class="flex items-center justify-between text-xs text-[#6B5744] shrink-0 gap-2">
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -260,7 +260,7 @@
                   :class="historyFilter === 'all' ? 'bg-[#5C4533] text-[#FAF4E8] font-bold' : 'bg-[#FAF4E8] text-[#3C2C1E] border border-[#D8C7B0] hover:bg-[#EFE5D3]'"
                   class="px-2.5 py-1 rounded-lg cursor-pointer transition-colors text-[11px]"
                 >
-                  全部
+                  全部 ({{ transactions.length }})
                 </button>
                 <button
                   type="button"
@@ -268,7 +268,7 @@
                   :class="historyFilter === 'income' ? 'bg-emerald-700 text-white font-bold' : 'bg-[#FAF4E8] text-[#3C2C1E] border border-[#D8C7B0] hover:bg-[#EFE5D3]'"
                   class="px-2.5 py-1 rounded-lg cursor-pointer transition-colors text-[11px]"
                 >
-                  收入
+                  收入 ({{ incomeCount }})
                 </button>
                 <button
                   type="button"
@@ -276,10 +276,35 @@
                   :class="historyFilter === 'expense' ? 'bg-rose-700 text-white font-bold' : 'bg-[#FAF4E8] text-[#3C2C1E] border border-[#D8C7B0] hover:bg-[#EFE5D3]'"
                   class="px-2.5 py-1 rounded-lg cursor-pointer transition-colors text-[11px]"
                 >
-                  支出
+                  支出 ({{ expenseCount }})
                 </button>
               </div>
-              <span class="text-[10px] font-mono">近 7 天共 {{ filteredTransactions.length }} 笔明细</span>
+              <span class="text-[10px] font-mono shrink-0">
+                <template v-if="historyFilter === 'income'">收入 {{ incomeCount }} 笔 · 合计 +{{ totalIncome.toLocaleString() }} 分</template>
+                <template v-else-if="historyFilter === 'expense'">支出 {{ expenseCount }} 笔 · 合计 -{{ Math.abs(totalExpense).toLocaleString() }} 分</template>
+                <template v-else>近 7 天共 {{ filteredTransactions.length }} 笔明细</template>
+              </span>
+            </div>
+
+            <!-- Income / Expense Totals Summary Strip -->
+            <div class="grid grid-cols-3 gap-1.5 shrink-0">
+              <div class="px-2.5 py-1.5 rounded-xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-emerald-900 shrink-0">总收入 ({{ incomeCount }}笔)</span>
+                <span class="text-xs font-mono font-black text-emerald-800 tabular-nums truncate">+{{ totalIncome.toLocaleString() }} 分</span>
+              </div>
+              <div class="px-2.5 py-1.5 rounded-xl bg-rose-50/90 border border-rose-200 flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-rose-900 shrink-0">总支出 ({{ expenseCount }}笔)</span>
+                <span class="text-xs font-mono font-black text-rose-800 tabular-nums truncate">-{{ Math.abs(totalExpense).toLocaleString() }} 分</span>
+              </div>
+              <div class="px-2.5 py-1.5 rounded-xl bg-[#FAF4E8] border border-[#D8C7B0] flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-[#6B5744] shrink-0">近7日净额</span>
+                <span
+                  :class="netTotal >= 0 ? 'text-emerald-800' : 'text-rose-800'"
+                  class="text-xs font-mono font-black tabular-nums truncate"
+                >
+                  {{ netTotal >= 0 ? `+${netTotal.toLocaleString()}` : netTotal.toLocaleString() }} 分
+                </span>
+              </div>
             </div>
 
             <!-- Transaction List (2-column layout with vertical scroll fallback on compact screens) -->
@@ -351,7 +376,6 @@ import {
   saveLocalProfile,
   loadPointsTransactions,
   fetchCloudPointsLedger,
-  recordPointsTx,
   PointsTransaction,
   UserProfile,
 } from '../utils/storage';
@@ -488,7 +512,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => props.profile.coins, () => userKey.value],
+  [() => props.profile.coins, () => userKey.value, () => activeTab.value],
   () => {
     refreshLedger();
   }
@@ -536,8 +560,7 @@ async function submitTransfer() {
       searchedUser.value.coins = data.recipientCoins;
     }
 
-    recordPointsTx('transfer_out', `向 ${searchedUser.value.name} (${searchedUser.value.phone}) 赠送筹码`, -amt, newCoins, userKey.value);
-    transactions.value = loadPointsTransactions(userKey.value);
+    await refreshLedger();
 
     transferMessage.value = `成功向 ${searchedUser.value.name} 赠送 ${amt.toLocaleString()} 分筹码！对方已实时到账。`;
     transferSuccess.value = true;
@@ -560,6 +583,16 @@ const pageSize = ref(6);
 watch(historyFilter, () => {
   historyPage.value = 0;
 });
+
+const incomeCount = computed(() => transactions.value.filter((tx) => tx.amount > 0).length);
+const expenseCount = computed(() => transactions.value.filter((tx) => tx.amount < 0).length);
+const totalIncome = computed(() =>
+  transactions.value.reduce((sum, tx) => (tx.amount > 0 ? sum + tx.amount : sum), 0)
+);
+const totalExpense = computed(() =>
+  transactions.value.reduce((sum, tx) => (tx.amount < 0 ? sum + tx.amount : sum), 0)
+);
+const netTotal = computed(() => totalIncome.value + totalExpense.value);
 
 const filteredTransactions = computed(() => {
   return transactions.value.filter((tx) => {

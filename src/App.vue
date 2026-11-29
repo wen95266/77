@@ -3035,23 +3035,9 @@ function connectWs(forceReconnect = false) {
               if (firstKey) serverSettledRooms.delete(firstKey);
             }
           } else if (msg.source === 'booking_0600_settlement') {
-            recordPointsTx(
-              delta >= 0 ? 'game_win' : 'game_loss',
-              `🌅 十三张预约专列 06:00 结算 (第${msg.carriageNumber || 1}车厢·${msg.settledTablesCount || 0}桌)`,
-              delta,
-              userProfile.coins,
-              userProfile.phone || userProfile.id
-            );
             soundFX.playCoinShower();
             triggerSpeechBubble(`🌅 十三张预约场 06:00 结算已入账：${delta >= 0 ? '+' : ''}${delta} 分（余额 ${msg.coins.toLocaleString()} 分）`);
           } else {
-            recordPointsTx(
-              delta >= 0 ? 'admin_grant' : 'admin_deduct',
-              `钱庄系统/Bot筹码调配 (${delta >= 0 ? '+' : ''}${delta})`,
-              delta,
-              userProfile.coins,
-              userProfile.phone || userProfile.id
-            );
             soundFX.playCoinShower();
             triggerSpeechBubble(`🪙 钱庄筹码已更新为 ${msg.coins.toLocaleString()} 分 (${delta >= 0 ? '+' : ''}${delta})`);
           }
@@ -3668,13 +3654,16 @@ function onGameMove(payload: any) {
       stat.highestScore = Math.max(stat.highestScore, Math.abs(resolvedDelta));
     }
 
-    recordPointsTx(
-      resolvedDelta >= 0 ? 'game_win' : 'game_loss',
-      `${getGameName(currentGameType)}对局结算`,
-      resolvedDelta,
-      userProfile.coins,
-      userScope
-    );
+    // 联网登录用户的正式牌桌结算已由服务端权威记录在云端流水账本中；仅未登录/离线本地记账时兜底记录
+    if (!userProfile.isLoggedIn && resolvedDelta !== 0) {
+      recordPointsTx(
+        resolvedDelta >= 0 ? 'game_win' : 'game_loss',
+        `${getGameName(currentGameType)}对局结算`,
+        resolvedDelta,
+        userProfile.coins,
+        userScope
+      );
+    }
 
     if (activeRoom.value) {
       activeRoom.value.status = 'finished';
@@ -3721,20 +3710,10 @@ async function fetchFreshProfile() {
         showAuthModal.value = true;
         soundFX.playTap();
       } else if (data.success && typeof data.coins === 'number' && data.coins !== userProfile.coins) {
-        const diff = data.coins - userProfile.coins;
         userProfile.coins = data.coins;
         if (data.rating) userProfile.rating = data.rating;
         if (data.level) userProfile.level = data.level;
         saveLocalProfile(userProfile);
-        if (Date.now() - lastClientMatchSettleTs >= 15000) {
-          recordPointsTx(
-            diff >= 0 ? 'admin_grant' : 'admin_deduct',
-            `钱庄同步筹码 (${diff >= 0 ? '+' : ''}${diff})`,
-            diff,
-            userProfile.coins,
-            userProfile.phone || userProfile.id
-          );
-        }
       }
     } catch {
       httpConnected.value = false;

@@ -225,6 +225,71 @@ export function clearOfflinePracticeRecords(): void {
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+function formatLedgerTimestamp(tsMs: number, existing?: string): string {
+  if (existing && /^\d{2}-\d{2}\s+\d{2}:\d{2}/.test(existing.trim())) {
+    return existing.trim();
+  }
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return existing || '';
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hour = String(d.getHours()).padStart(2, '0');
+  const minute = String(d.getMinutes()).padStart(2, '0');
+  return `${month}-${day} ${hour}:${minute}`;
+}
+
+function getTxCreatedAtMs(tx: Partial<PointsTransaction>): number | undefined {
+  if (typeof tx.createdAt === 'number' && !Number.isNaN(tx.createdAt) && tx.createdAt > 0) {
+    return tx.createdAt;
+  }
+  if (typeof tx.id === 'string') {
+    const match = tx.id.match(/^tx[_-](\d+)[_-]/);
+    if (match && match[1]) {
+      const parsed = Number(match[1]);
+      if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function dedupeLedgerTransactions(list: PointsTransaction[]): PointsTransaction[] {
+  const serverTxs = list.filter((tx) => typeof tx.id === 'string' && tx.id.startsWith('tx-'));
+  const seenIds = new Set<string>();
+  const cleaned: PointsTransaction[] = [];
+
+  for (const tx of list) {
+    if (!tx || typeof tx.amount !== 'number') continue;
+    const keyId = tx.id || `${tx.createdAt || 0}_${tx.title}_${tx.amount}`;
+    if (seenIds.has(keyId)) continue;
+
+    // Clean out legacy client-side shadow duplicates (`tx_...`) that mirror an authoritative server record (`tx-...`)
+    const isClientShadow = typeof tx.id === 'string' && tx.id.startsWith('tx_');
+    if (isClientShadow && serverTxs.length > 0) {
+      const txTs = getTxCreatedAtMs(tx) || 0;
+      const matchesServer = serverTxs.some((srv) => {
+        if (srv.amount !== tx.amount) return false;
+        const srvTs = getTxCreatedAtMs(srv) || 0;
+        if (txTs > 0 && srvTs > 0 && Math.abs(srvTs - txTs) <= 120_000) return true;
+        if (tx.title === '新茶客开局好运礼金' && srv.amount === tx.amount) return true;
+        return false;
+      });
+      if (matchesServer) continue;
+    }
+
+    seenIds.add(keyId);
+    const createdAt = getTxCreatedAtMs(tx) ?? Date.now();
+    cleaned.push({
+      ...tx,
+      createdAt,
+      timestamp: formatLedgerTimestamp(createdAt, tx.timestamp),
+    });
+  }
+
+  cleaned.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (cleaned.length > 100) cleaned.length = 100;
+  return cleaned;
+}
+
 export function loadPointsTransactions(userKey?: string): PointsTransaction[] {
   try {
     const key = getUserStorageKey(STORAGE_KEY_POINTS_TX, userKey);
@@ -233,20 +298,14 @@ export function loadPointsTransactions(userKey?: string): PointsTransaction[] {
       const list: PointsTransaction[] = JSON.parse(raw);
       if (Array.isArray(list)) {
         const now = Date.now();
-        const validList = list.filter((tx) => {
-          let time = tx.createdAt;
-          if (!time && tx.id) {
-            const match = tx.id.match(/^tx_(\d+)_/);
-            if (match && match[1]) {
-              time = Number(match[1]);
-            }
-          }
-          if (time && typeof time === 'number' && !isNaN(time)) {
+        const withinWindow = list.filter((tx) => {
+          const time = getTxCreatedAtMs(tx);
+          if (time) {
             return now - time <= SEVEN_DAYS_MS;
           }
           return true;
         });
-
+        const validList = dedupeLedgerTransactions(withinWindow);
         if (validList.length !== list.length) {
           localStorage.setItem(key, JSON.stringify(validList));
         }
@@ -267,11 +326,7 @@ export function recordPointsTx(
   try {
     const now = Date.now();
     const list = loadPointsTransactions(userKey);
-    const dateObj = new Date(now);
-    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const day = String(dateObj.getDate()).padStart(2, '0');
-    const timeStr = dateObj.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    const formattedTimestamp = `${month}-${day} ${timeStr}`;
+    const formattedTimestamp = formatLedgerTimestamp(now);
 
     const newTx: PointsTransaction = {
       id: `tx_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -284,21 +339,12 @@ export function recordPointsTx(
     };
 
     list.unshift(newTx);
-    const validList = list.filter((tx) => {
-      let time = tx.createdAt;
-      if (!time && tx.id) {
-        const match = tx.id.match(/^tx_(\d+)_/);
-        if (match && match[1]) {
-          time = Number(match[1]);
-        }
-      }
-      if (time && typeof time === 'number' && !isNaN(time)) {
-        return now - time <= SEVEN_DAYS_MS;
-      }
-      return true;
-    });
-
-    if (validList.length > 100) validList.length = 100;
+    const validList = dedupeLedgerTransactions(
+      list.filter((tx) => {
+        const time = getTxCreatedAtMs(tx);
+        return time ? now - time <= SEVEN_DAYS_MS : true;
+      })
+    );
 
     const key = getUserStorageKey(STORAGE_KEY_POINTS_TX, userKey);
     localStorage.setItem(key, JSON.stringify(validList));
@@ -329,24 +375,19 @@ export async function fetchCloudPointsLedger(userKey?: string): Promise<PointsTr
     const ledgerList = Array.isArray(data?.ledger) ? data.ledger : data?.transactions;
     if (!data?.success || !Array.isArray(ledgerList)) return local;
 
+    // Cloud ledger from Go backend is the single authoritative source of truth for logged-in users.
+    // Do NOT merge stale client-side `tx_...` shadow entries back in, which previously caused every item to appear twice.
     const now = Date.now();
-    const seenIds = new Set<string>();
-    const merged: PointsTransaction[] = [];
-    for (const item of [...ledgerList, ...local]) {
-      if (!item || typeof item.amount !== 'number') continue;
-      const createdAt = typeof item.createdAt === 'number' ? item.createdAt : now;
-      if (now - createdAt > SEVEN_DAYS_MS) continue;
-      const keyId = item.id || `${createdAt}_${item.title}_${item.amount}`;
-      if (seenIds.has(keyId)) continue;
-      seenIds.add(keyId);
-      merged.push({ ...item, createdAt });
-    }
-    merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    if (merged.length > 100) merged.length = 100;
+    const filteredCloud = ledgerList.filter((item: any) => {
+      if (!item || typeof item.amount !== 'number') return false;
+      const createdAt = getTxCreatedAtMs(item) ?? now;
+      return now - createdAt <= SEVEN_DAYS_MS;
+    });
+    const cleanCloud = dedupeLedgerTransactions(filteredCloud);
 
     const key = getUserStorageKey(STORAGE_KEY_POINTS_TX, userKey);
-    localStorage.setItem(key, JSON.stringify(merged));
-    return merged;
+    localStorage.setItem(key, JSON.stringify(cleanCloud));
+    return cleanCloud;
   } catch {
     return local;
   }

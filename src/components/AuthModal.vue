@@ -260,7 +260,6 @@ import {
   getRegisteredAccounts,
   saveRegisteredAccounts,
   saveLocalProfile,
-  recordPointsTx,
   hashPassword,
 } from '../utils/storage';
 import { soundFX } from '../utils/sound';
@@ -401,10 +400,6 @@ async function submitRegister() {
       sessionToken: data.sessionToken,
     };
     saveLocalProfile(newProfile);
-
-    if (newProfile.coins > 0) {
-      recordPointsTx('checkin', '新茶客开局好运礼金', newProfile.coins, newProfile.coins, phone || newProfile.id);
-    }
 
     // Save to local registered accounts store for offline/persistent login
     const hashedPassword = await hashPassword(formPassword.value);
