@@ -572,6 +572,21 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 			return
 		}
 
+		isValidTTSBytes := func(ct string, b []byte) bool {
+			if len(b) <= 300 {
+				return false
+			}
+			ctLower := strings.ToLower(ct)
+			if strings.Contains(ctLower, "text/html") || strings.Contains(ctLower, "application/json") || strings.Contains(ctLower, "text/plain") {
+				return false
+			}
+			trimmed := bytes.TrimLeft(b, " \t\r\n")
+			if len(trimmed) == 0 || trimmed[0] == '<' || trimmed[0] == '{' || trimmed[0] == '[' {
+				return false
+			}
+			return true
+		}
+
 		client := newResilientHTTPClient(h.storage, 2500*time.Millisecond, true)
 		endpoints := []string{
 			fmt.Sprintf("https://fanyi.baidu.com/gettts?lan=zh&per=%s&text=%s&spd=6&source=web", per, url.QueryEscape(speechText)),
@@ -590,8 +605,9 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 			}
 			data, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			status := resp.StatusCode
+			ct := resp.Header.Get("Content-Type")
 			_ = resp.Body.Close()
-			if readErr == nil && status >= 200 && status < 300 && len(data) > 300 {
+			if readErr == nil && status >= 200 && status < 300 && isValidTTSBytes(ct, data) {
 				ttsCache.set(cacheKey, data)
 				w.Header().Set("Content-Type", "audio/mpeg")
 				w.Header().Set("Content-Length", strconv.Itoa(len(data)))
@@ -626,8 +642,9 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 		if resp, err := newResilientHTTPClient(h.storage, 2*time.Second, true).Do(edgeReq); err == nil {
 			data, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			status := resp.StatusCode
+			ct := resp.Header.Get("Content-Type")
 			_ = resp.Body.Close()
-			if readErr == nil && status >= 200 && status < 300 && len(data) > 300 {
+			if readErr == nil && status >= 200 && status < 300 && isValidTTSBytes(ct, data) {
 				ttsCache.set(cacheKey, data)
 				w.Header().Set("Content-Type", "audio/mpeg")
 				w.Header().Set("Content-Length", strconv.Itoa(len(data)))

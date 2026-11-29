@@ -186,38 +186,13 @@
       </transition>
 
       <!-- In-Table Floating Strategy & Compare Controls (Left Sidebar) -->
-      <div class="absolute bottom-4 left-2.5 sm:left-3 z-20 flex flex-col items-center gap-1.5 w-[108px] px-1.5 py-2 rounded-xl bg-black/75 border border-white/10 backdrop-blur-xs shadow-xl select-none">
-        <!-- 免摆说明文字：常驻显示在开牌比水上方空闲区域 -->
-        <div
-          class="w-full px-1.5 py-1 rounded-lg border text-[9px] leading-snug text-center"
-          :class="canClaimSpecial
-            ? 'bg-red-950/75 border-red-400/60 text-red-100'
-            : 'bg-white/5 border-white/10 text-stone-300/90'"
-        >
-          <template v-if="canClaimSpecial && mySpecialHand">
-            <div class="font-bold text-red-200 truncate">
-              触发【{{ mySpecialHand.name }}】
-            </div>
-            <div class="text-[8.5px] text-amber-200/95 mt-0.5">
-              点免摆直赢+{{ mySpecialHand.bonusWater }}分；点比水按正常计
-            </div>
-          </template>
-          <template v-else>
-            <div class="font-bold text-stone-200">
-              免摆牌型说明
-            </div>
-            <div class="text-[8.5px] text-stone-400 mt-0.5">
-              清龙52/龙26/六对半6；三同花/顺子摆出后生效
-            </div>
-          </template>
-        </div>
-
-        <!-- 免摆按钮：常驻显示在开牌比水正上方；未满足时呈灰色禁用，可用时变为红色可点击状态 -->
+      <div class="absolute bottom-4 left-2.5 sm:left-3 z-20 flex flex-col items-center gap-2 w-[108px] px-1.5 py-2.5 rounded-xl bg-black/75 border border-white/10 backdrop-blur-xs shadow-xl select-none">
+        <!-- 免摆按钮：置顶显示，与开牌比水保持间隔防止误触；未满足时呈灰色禁用，可用时变为红色可点击状态 -->
         <button
           type="button"
           @click="confirmSpecialHandShowdown"
           :disabled="!canClaimSpecial"
-          class="w-full px-1.5 py-1.5 text-xs font-black rounded-xl transition-all flex flex-col items-center justify-center leading-tight"
+          class="w-full px-1.5 py-2 text-xs font-black rounded-xl transition-all flex flex-col items-center justify-center leading-tight"
           :class="canClaimSpecial
             ? 'bg-gradient-to-r from-red-600 via-rose-600 to-red-500 hover:from-red-500 hover:to-rose-400 text-white border border-red-300 shadow-[0_0_16px_rgba(239,68,68,0.8)] ring-2 ring-red-400 active:scale-95 cursor-pointer animate-pulse'
             : 'bg-stone-700/80 text-stone-400 border border-stone-500/40 opacity-75 cursor-not-allowed'"
@@ -229,7 +204,7 @@
             <span>👑</span>
             <span>免摆</span>
           </span>
-          <span class="text-[9px] font-mono font-bold mt-0.5 truncate max-w-full">
+          <span class="text-[9.5px] font-mono font-bold mt-0.5 truncate max-w-full">
             <template v-if="mySpecialHand">
               {{ mySpecialHand.name }} +{{ mySpecialHand.bonusWater }}分
             </template>
@@ -241,6 +216,31 @@
             </template>
           </span>
         </button>
+
+        <!-- 免摆说明文字：置于免摆与开牌比水之间作为缓冲防误触，利用上方空闲高度放大容器与字体 -->
+        <div
+          class="w-full min-h-[92px] px-2 py-2.5 rounded-lg border text-center flex flex-col justify-center gap-1"
+          :class="canClaimSpecial
+            ? 'bg-red-950/75 border-red-400/60 text-red-100'
+            : 'bg-white/5 border-white/10 text-stone-300/95'"
+        >
+          <template v-if="canClaimSpecial && mySpecialHand">
+            <div class="text-[11px] font-extrabold text-red-200 leading-tight break-words">
+              已触发【{{ mySpecialHand.name }}】
+            </div>
+            <div class="text-[10.5px] leading-[1.45] text-amber-200/95">
+              点免摆直赢+{{ mySpecialHand.bonusWater }}分；点比水按正常牌型算
+            </div>
+          </template>
+          <template v-else>
+            <div class="text-[11px] font-extrabold text-stone-100 leading-tight">
+              免摆说明
+            </div>
+            <div class="text-[10.5px] leading-[1.45] text-stone-300">
+              清龙52 龙26 六对半6；三同花顺子摆出可用
+            </div>
+          </template>
+        </div>
 
         <!-- 预约场：封牌提交按钮 (放弃免摆时按正常牌型封牌比水) -->
         <button

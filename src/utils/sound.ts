@@ -941,17 +941,16 @@ class SoundEffects {
         const res = await fetch(fullLocalUrl);
         if (res.ok) {
           const arrayBuf = await res.arrayBuffer();
-          if (ctx && arrayBuf.byteLength > 200) {
-            ctx.decodeAudioData(
-              arrayBuf,
-              (decodedBuf) => {
+          if (this.isValidAudioPayload(res, arrayBuf)) {
+            if (ctx) {
+              const decodedBuf = await this.decodeAudioSafe(ctx, arrayBuf);
+              if (decodedBuf) {
                 this.ttsBufferCache.set(localAudioPath, decodedBuf);
                 this.playBufferSource(decodedBuf, pitch, rate, isFemale, isShortcut);
-              },
-              () => {
-                this.playAudioDirect(fullLocalUrl);
+                return;
               }
-            );
+            }
+            this.playAudioDirect(fullLocalUrl);
             return;
           }
         }
@@ -976,18 +975,18 @@ class SoundEffects {
       const res = await fetch(ttsUrl, { headers: { 'Accept': 'audio/mpeg' } });
       if (res.ok) {
         const arrayBuf = await res.arrayBuffer();
-        if (ctx && arrayBuf.byteLength > 200) {
-          ctx.decodeAudioData(
-            arrayBuf,
-            (decodedBuf) => {
+        if (this.isValidAudioPayload(res, arrayBuf)) {
+          if (ctx) {
+            const decodedBuf = await this.decodeAudioSafe(ctx, arrayBuf);
+            if (decodedBuf) {
               this.ttsBufferCache.set(clean, decodedBuf);
               this.playBufferSource(decodedBuf, pitch, rate, isFemale);
-            },
-            () => {
-              this.playAudioDirect(ttsUrl);
+              return;
             }
-          );
-          return;
+          } else {
+            this.playAudioDirect(ttsUrl);
+            return;
+          }
         }
       }
     } catch (err) {
@@ -1080,6 +1079,42 @@ class SoundEffects {
     osc.stop(now + 0.15);
   }
 
+  private isValidAudioPayload(res: Response, buf: ArrayBuffer): boolean {
+    if (!res.ok || buf.byteLength <= 200) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain') || ct.includes('xml')) {
+      return false;
+    }
+    const view = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
+    // Reject text payloads (HTML/XML '<', JSON '{' or '[')
+    let firstNonWs = view[0];
+    for (let i = 0; i < view.length; i++) {
+      if (view[i] !== 0x20 && view[i] !== 0x09 && view[i] !== 0x0a && view[i] !== 0x0d) {
+        firstNonWs = view[i];
+        break;
+      }
+    }
+    if (firstNonWs === 0x3c || firstNonWs === 0x7b || firstNonWs === 0x5b) {
+      return false;
+    }
+    const isID3 = view[0] === 0x49 && view[1] === 0x44 && view[2] === 0x33;
+    const isMp3Sync = view[0] === 0xff && (view[1] & 0xe0) === 0xe0;
+    const isRIFF = view[0] === 0x52 && view[1] === 0x49 && view[2] === 0x46 && view[3] === 0x46;
+    const isOgg = view[0] === 0x4f && view[1] === 0x67 && view[2] === 0x67 && view[3] === 0x53;
+    const isFlac = view[0] === 0x66 && view[1] === 0x4c && view[2] === 0x61 && view[3] === 0x43;
+    const isWebM = view[0] === 0x1a && view[1] === 0x45 && view[2] === 0xdf && view[3] === 0xa3;
+    const isFtyp = view.length >= 8 && view[4] === 0x66 && view[5] === 0x74 && view[6] === 0x79 && view[7] === 0x70;
+    return isID3 || isMp3Sync || isRIFF || isOgg || isFlac || isWebM || isFtyp || ct.startsWith('audio/');
+  }
+
+  private async decodeAudioSafe(ctx: AudioContext, buf: ArrayBuffer): Promise<AudioBuffer | null> {
+    try {
+      return await ctx.decodeAudioData(buf.slice(0));
+    } catch {
+      return null;
+    }
+  }
+
   private preloadedScopes = new Set<string>();
 
   // 按当前对局类型分批错峰预加载本地离线语音，避免同时解码上百条跨游戏音频导致中盘卡顿
@@ -1110,11 +1145,13 @@ class SoundEffects {
       try {
         const fullUrl = resolveApiUrl(audioPath);
         const res = await fetch(fullUrl);
-        if (res.ok) {
+        if (res.ok && ctx) {
           const buf = await res.arrayBuffer();
-          if (ctx && buf.byteLength > 200) {
-            const decoded = await ctx.decodeAudioData(buf.slice(0));
-            this.ttsBufferCache.set(audioPath, decoded);
+          if (this.isValidAudioPayload(res, buf)) {
+            const decoded = await this.decodeAudioSafe(ctx, buf);
+            if (decoded) {
+              this.ttsBufferCache.set(audioPath, decoded);
+            }
           }
         }
       } catch {}
