@@ -41,6 +41,7 @@ import {
   checkAndAutoSettle0600,
   getBookingSettlementHistory,
   toSSSCard,
+  doBookingCardsMatchDealt,
 } from '../src/engine/shisanshuiBookingTrain.ts';
 import {
   sortMahjongHand,
@@ -1069,6 +1070,56 @@ function runBookingTrainTests() {
 
   const history = getBookingSettlementHistory();
   assert(history.length >= 1 && history[0].settledTablesCount === 10, 'Settlement history must record the 10-round auto-hosted carriage');
+
+  // 3. Regression tests for doBookingCardsMatchDealt (preventing "所提交手牌与系统预发牌面不一致")
+  const sampleDealt13 = [
+    { id: 'A-♠-0', suit: '♠', rank: 'A' },
+    { id: 'K-♠-0', suit: '♠', rank: 'K' },
+    { id: 'Q-♠-0', suit: '♠', rank: 'Q' },
+    { id: 'J-♥-0', suit: '♥', rank: 'J' },
+    { id: '10-♥-0', suit: '♥', rank: '10' },
+    { id: '9-♥-0', suit: '♥', rank: '9' },
+    { id: '8-♥-0', suit: '♥', rank: '8' },
+    { id: '7-♥-0', suit: '♥', rank: '7' },
+    { id: '6-♣-0', suit: '♣', rank: '6' },
+    { id: '5-♣-0', suit: '♣', rank: '5' },
+    { id: '4-♣-0', suit: '♣', rank: '4' },
+    { id: '3-♦-0', suit: '♦', rank: '3' },
+    { id: 'A-♠-1', suit: '♠', rank: 'A' },
+  ];
+  assert.equal(
+    doBookingCardsMatchDealt(sampleDealt13.slice(0, 3), sampleDealt13.slice(3, 8), sampleDealt13.slice(8, 13), sampleDealt13),
+    true,
+    'Exact 3/5/5 match including dual-deck IDs (-0 and -1) must pass'
+  );
+  // Duplicate -0 while omitting -1 must fail
+  assert.equal(
+    doBookingCardsMatchDealt(
+      sampleDealt13.slice(0, 3),
+      sampleDealt13.slice(3, 8),
+      [...sampleDealt13.slice(8, 12), { id: 'A-♠-0', suit: '♠', rank: 'A' }],
+      sampleDealt13
+    ),
+    false,
+    'Duplicate card ID substituting another deck index must fail'
+  );
+  // Stale card from another round must fail
+  assert.equal(
+    doBookingCardsMatchDealt(
+      sampleDealt13.slice(0, 3),
+      sampleDealt13.slice(3, 8),
+      [...sampleDealt13.slice(8, 12), { id: '2-♦-0', suit: '♦', rank: '2' }],
+      sampleDealt13
+    ),
+    false,
+    'Mismatched card ID from another round must fail'
+  );
+  // Wrong tier counts must fail
+  assert.equal(
+    doBookingCardsMatchDealt(sampleDealt13.slice(0, 2), sampleDealt13.slice(2, 8), sampleDealt13.slice(8, 13), sampleDealt13),
+    false,
+    'Wrong tier length (2/6/5) must fail'
+  );
 }
 
 async function runAll() {

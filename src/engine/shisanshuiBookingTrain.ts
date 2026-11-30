@@ -876,3 +876,35 @@ export function checkAndAutoSettle0600(
 
   return latestRecord;
 }
+
+/**
+ * 校验待提交的三道13张手牌是否与系统本局预发13张牌面完全一致（按卡牌 ID 多重集精确比对）
+ */
+export function doBookingCardsMatchDealt(
+  front: Card[],
+  mid: Card[],
+  back: Card[],
+  dealt: Card[] | undefined | null
+): boolean {
+  if (!Array.isArray(dealt) || dealt.length !== 13) return true;
+  if (!Array.isArray(front) || !Array.isArray(mid) || !Array.isArray(back)) return false;
+  if (front.length !== 3 || mid.length !== 5 || back.length !== 5) return false;
+
+  const dealtCounts = new Map<string, number>();
+  for (const c of dealt) {
+    if (!c || !c.id || (c as any).hidden || (c.suit as string) === '?' || !c.rank) return false;
+    dealtCounts.set(c.id, (dealtCounts.get(c.id) || 0) + 1);
+  }
+
+  const usedCounts = new Map<string, number>();
+  for (const c of [...front, ...mid, ...back]) {
+    if (!c || !c.id) return false;
+    const next = (usedCounts.get(c.id) || 0) + 1;
+    usedCounts.set(c.id, next);
+    if (next > (dealtCounts.get(c.id) || 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+

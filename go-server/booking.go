@@ -1444,12 +1444,25 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 	if tableIndex <= 0 && prog.CurrentActiveTableIndex != nil {
 		tableIndex = *prog.CurrentActiveTableIndex
 	}
-	if tableIndex < 1 || tableIndex > len(car.Tables) {
-		return map[string]interface{}{"ok": false, "error": "无效的牌桌编号"}
+	var tbl *ServerMultiBookingTable
+	for _, candidate := range car.Tables {
+		if candidate != nil && candidate.TableIndex == tableIndex {
+			tbl = candidate
+			break
+		}
 	}
-	tbl := car.Tables[tableIndex-1]
+	if tbl == nil && tableIndex >= 1 && tableIndex <= len(car.Tables) {
+		tbl = car.Tables[tableIndex-1]
+	}
+	if tbl == nil {
+		return map[string]interface{}{"ok": false, "error": "无效的牌桌编号", "carriage": projectCarriageForUser(car, userID, false)}
+	}
 	if existing, ok := tbl.SeatSubmissions[seat]; ok && existing.PlayerID == userID {
-		return map[string]interface{}{"ok": false, "error": "本桌已完成封牌，不可重复提交"}
+		return map[string]interface{}{
+			"ok":       false,
+			"error":    "本桌已完成封牌，不可重复提交",
+			"carriage": projectCarriageForUser(car, userID, false),
+		}
 	}
 
 	var hand BookingSubmittedHand
@@ -1459,7 +1472,11 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 	// Verify cards match server dealt cards for this seat
 	if dealt := tbl.SeatCards[seat]; len(dealt) == 13 {
 		if !validateSSSPayloadCards(dealt, nil, &SSSRawTiers{Front: hand.Front, Mid: hand.Mid, Back: hand.Back}) {
-			return map[string]interface{}{"ok": false, "error": "所提交手牌与系统预发牌面不一致"}
+			return map[string]interface{}{
+				"ok":       false,
+				"error":    "所提交手牌与系统预发牌面不一致",
+				"carriage": projectCarriageForUser(car, userID, false),
+			}
 		}
 	}
 	wantsSpecial := hand.SpecialHand != nil
@@ -2013,12 +2030,16 @@ func handleBookingWsMessage(ctx *HubContext, conn *WSConn, rawMap map[string]int
 		rawHand, _ := json.Marshal(rawMap["playerHand"])
 		res := ctx.Booking.SubmitHand(sceneMode, finalUid, playerName, avatar, carriageID, carriageNumber, tableIdx, pSeat, rawHand, isGrace)
 		if ok, _ := res["ok"].(bool); !ok {
-			ctx.SendToConn(conn, map[string]interface{}{
+			errPayload := map[string]interface{}{
 				"type":     "booking_error",
 				"action":   "submit_hand",
 				"error":    res["error"],
 				"serverTs": nowMs(),
-			})
+			}
+			if res["carriage"] != nil {
+				errPayload["carriage"] = res["carriage"]
+			}
+			ctx.SendToConn(conn, errPayload)
 			return true
 		}
 		if notifs, ok := res["settledNotifications"].([]BookingSettledNotification); ok && len(notifs) > 0 {

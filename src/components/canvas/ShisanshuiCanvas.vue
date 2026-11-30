@@ -345,21 +345,33 @@
           </span>
         </button>
 
-        <!-- 预约场：封牌提交按钮 (放弃免摆时按正常牌型封牌比水，直接进入下一局) -->
+        <!-- 预约场：封牌提交按钮 (点击后立即变灰禁用，直到进入下一局才恢复，预防网络延迟或连续点击重复提交) -->
         <button
           v-else-if="isBookingScene"
           type="button"
           @click="handleBookingSubmit(false)"
-          :disabled="!currentActiveBookingTable || !isExactTierCounts || isBookingTableSubmitted || isCurrentHandFoul"
-          class="w-full px-1.5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_4px_16px_rgba(16,185,129,0.6)] ring-2 ring-emerald-400 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight"
-          :title="!currentActiveBookingTable ? '等待系统派发本局手牌' : isCurrentHandFoul ? '当前手牌摆放倒水相公，无法按正常牌型提交' : '封盘提交本局并直接进入下一局'"
+          :disabled="isBookingSubmitting || isBookingSyncing || !currentActiveBookingTable || !isExactTierCounts || isBookingTableSubmitted || isCurrentHandFoul"
+          class="w-full px-1.5 py-2 text-xs font-black rounded-xl transition-all flex flex-col items-center justify-center leading-tight"
+          :class="(isBookingSubmitting || isBookingSyncing || !currentActiveBookingTable || !isExactTierCounts || isBookingTableSubmitted || isCurrentHandFoul)
+            ? 'bg-stone-700/85 text-stone-400 border border-stone-500/40 opacity-65 grayscale cursor-not-allowed shadow-none ring-0'
+            : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-amber-600 hover:from-emerald-500 hover:to-amber-500 text-white shadow-[0_4px_16px_rgba(16,185,129,0.6)] ring-2 ring-emerald-400 active:scale-95 cursor-pointer'"
+          :title="isBookingSubmitting
+            ? '正在封牌提交，请等待进入下一局...'
+            : !currentActiveBookingTable
+              ? '等待系统派发本局手牌'
+              : isCurrentHandFoul
+                ? '当前手牌摆放倒水相公，无法按正常牌型提交'
+                : '封盘提交本局并直接进入下一局'"
         >
           <span class="flex items-center gap-1">
-            <span>📦</span>
-            <span>封牌提交</span>
+            <span>{{ isBookingSubmitting ? '⏳' : '📦' }}</span>
+            <span>{{ isBookingSubmitting ? '提交中...' : '封牌提交' }}</span>
           </span>
           <span class="text-[9px] font-mono opacity-90 mt-0.5">
-            <template v-if="currentActiveBookingTable">
+            <template v-if="isBookingSubmitting">
+              等待进入下一局
+            </template>
+            <template v-else-if="currentActiveBookingTable">
               第 {{ Math.min(10, completedBookingTablesCount + 1) }}/10 局
             </template>
             <template v-else>
@@ -394,7 +406,7 @@
         <button
           type="button"
           @click="applyStrategy('optimal')"
-          :disabled="fullHand.length !== 13 || (isBookingScene ? isBookingTableSubmitted : (hasCompared || isWaitingShowdown))"
+          :disabled="fullHand.length !== 13 || (isBookingScene ? (isBookingTableSubmitted || isBookingSubmitting || isBookingSyncing) : (hasCompared || isWaitingShowdown))"
           class="w-full px-1.5 py-1.5 text-xs font-bold rounded-xl bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-40 disabled:cursor-not-allowed shadow-md transition-all active:scale-95 cursor-pointer"
         >
           ⚡ 一键最优
@@ -422,8 +434,9 @@
           <div class="flex items-center gap-3 mt-6 w-full">
             <button
               type="button"
+              :disabled="isBookingScene && (isBookingSubmitting || isBookingSyncing)"
               @click="confirmSpecialHandShowdown"
-              class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-500 to-red-600 hover:from-red-500 hover:to-rose-400 text-white font-black text-xs sm:text-sm shadow-xl ring-2 ring-red-300 transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
+              class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 via-rose-500 to-red-600 hover:from-red-500 hover:to-rose-400 text-white font-black text-xs sm:text-sm shadow-xl ring-2 ring-red-300 transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
             >
               <span>👑 {{ isBookingScene ? '点击免摆封牌' : '点击免摆开牌' }} (+{{ mySpecialHand.bonusWater }}分)</span>
             </button>
@@ -777,6 +790,7 @@ import {
   checkAndAutoSettle0600,
   getAllCarriages,
   getBookingSettlementHistory,
+  doBookingCardsMatchDealt,
   BookingCarriageState,
   BookingTableState,
   BookingSettlementRecord,
@@ -841,7 +855,7 @@ function getReconnectStamp(msg: any): string {
 }
 
 function applyReconnectSnapshotIfMatching(snap: any) {
-  if (!snap || snap.failed || props.isPracticeMode) return;
+  if (!snap || snap.failed || props.isPracticeMode || isBookingScene.value) return;
   const snapRoomId = snap.room?.id || snap.roomId;
   if (!snapRoomId || !props.roomId || snapRoomId !== props.roomId) return;
   const stamp = getReconnectStamp(snap);
@@ -904,7 +918,7 @@ watch(() => props.currentUser?.id, (newId, oldId) => {
 });
 
 watch(() => props.initialDeal, (deal) => {
-  if (props.isPracticeMode) return;
+  if (props.isPracticeMode || isBookingScene.value) return;
   if (deal && deal.seatCards) {
     const dealIdentifier = deal.dealId || deal.createdAt || (Array.isArray(deal.seatCards[0]) ? deal.seatCards[0].map((c: any) => c.id).join('-') : '');
     if (fullHand.value && fullHand.value.length > 0 && lastAppliedDealId.value && lastAppliedDealId.value === dealIdentifier) {
@@ -1027,6 +1041,9 @@ function showToast(msg: string) {
 }
 
 function confirmSpecialHandShowdown() {
+  if (isBookingScene.value && (isBookingSubmitting.value || isBookingSyncing.value)) {
+    return;
+  }
   showSpecialHandModal.value = false;
   if (autoSpecialHand.value) {
     const rec = autoSpecialHand.value.recommendedLayout;
@@ -1172,7 +1189,9 @@ const mySpecialHand = computed<SpecialHandResult | null>(() => {
 
 const canClaimSpecial = computed(() => {
   if (!mySpecialHand.value) return false;
-  return isBookingScene.value ? !isBookingTableSubmitted.value : !(hasCompared.value || isWaitingShowdown.value);
+  return isBookingScene.value
+    ? (!isBookingTableSubmitted.value && !isBookingSubmitting.value && !isBookingSyncing.value)
+    : !(hasCompared.value || isWaitingShowdown.value);
 });
 
 // Precise 13-Water watering diagnosis with exact reason and quick-fix target
@@ -1421,10 +1440,15 @@ const bookingSettlementRecord = ref<BookingSettlementRecord | null>(null);
 const bookingCountdownText = ref('');
 const bookingCompactCountdownText = ref('');
 const isBookingSyncing = ref(false);
+const submittingBookingTableIndex = ref<number | null>(null);
+const isBookingSubmitting = computed(() => submittingBookingTableIndex.value !== null);
 const bookingLoadError = ref<string | null>(null);
 let bookingSyncSafetyTimer: any = null;
 let bookingWsFallbackTimer: any = null;
 let bookingActionSeq = 0;
+let bookingSubmitSeq = 0;
+let bookingSubmitFallbackTimer: any = null;
+let bookingSubmitSafetyTimer: any = null;
 let bookingTimer: any = null;
 
 // 06:00 每日结算延时理牌逻辑 refs
@@ -1460,6 +1484,52 @@ function clearBookingWsFallback() {
     clearTimeout(bookingWsFallbackTimer);
     bookingWsFallbackTimer = null;
   }
+}
+
+function clearBookingSubmitFallback() {
+  if (bookingSubmitFallbackTimer) {
+    clearTimeout(bookingSubmitFallbackTimer);
+    bookingSubmitFallbackTimer = null;
+  }
+}
+
+function clearBookingSubmitLock() {
+  clearBookingSubmitFallback();
+  if (bookingSubmitSafetyTimer) {
+    clearTimeout(bookingSubmitSafetyTimer);
+    bookingSubmitSafetyTimer = null;
+  }
+  submittingBookingTableIndex.value = null;
+}
+
+function startBookingSubmitLock(tableIndex: number) {
+  submittingBookingTableIndex.value = tableIndex;
+  clearBookingSubmitFallback();
+  if (bookingSubmitSafetyTimer) clearTimeout(bookingSubmitSafetyTimer);
+  bookingSubmitSafetyTimer = setTimeout(() => {
+    bookingSubmitSafetyTimer = null;
+    if (submittingBookingTableIndex.value !== null && isBookingScene.value) {
+      submittingBookingTableIndex.value = null;
+      isBookingSyncing.value = false;
+      if (isOnlineBooking.value) {
+        fetchServerBookingState(
+          bookingCarriage.value?.carriageNumber,
+          false,
+          bookingCarriage.value?.carriageId
+        );
+      }
+    }
+  }, 15000);
+}
+
+function scheduleBookingSubmitFallback(seq: number, fallbackFn: () => void, delayMs = 2800) {
+  clearBookingSubmitFallback();
+  bookingSubmitFallbackTimer = setTimeout(() => {
+    bookingSubmitFallbackTimer = null;
+    if (seq === bookingSubmitSeq && isBookingScene.value) {
+      fallbackFn();
+    }
+  }, delayMs);
 }
 
 function scheduleBookingWsFallback(seq: number, fallbackFn: () => void, delayMs = 2600) {
@@ -1577,9 +1647,25 @@ function applyServerBookingState(
           ? prevCarriage.carriageId === carriage.carriageId
           : prevCarriage.carriageNumber === carriage.carriageNumber)
       );
-      const sameTable = currentActiveBookingTable.value?.tableIndex === tbl.tableIndex && fullHand.value.length === 13;
+      const seatForTbl = tbl.playerSeat || carriage.selectedSeat || '';
+      const dealtForTbl = seatForTbl ? tbl.seatCards?.[seatForTbl] : undefined;
+      const cardsStillMatch =
+        fullHand.value.length === 13 &&
+        doBookingCardsMatchDealt(frontTier.value, midTier.value, backTier.value, dealtForTbl);
+      const sameTable = currentActiveBookingTable.value?.tableIndex === tbl.tableIndex && cardsStillMatch;
+      const inFlightSameTable =
+        submittingBookingTableIndex.value !== null &&
+        submittingBookingTableIndex.value === tbl.tableIndex;
+
+      if (inFlightSameTable && sameCarriage && sameTable) {
+        currentActiveBookingTable.value = tbl;
+        return;
+      }
       if (options.preserveExistingTable && sameCarriage && sameTable) {
         currentActiveBookingTable.value = tbl;
+        if (submittingBookingTableIndex.value !== null && submittingBookingTableIndex.value !== tbl.tableIndex) {
+          clearBookingSubmitLock();
+        }
       } else {
         loadBookingTableCards(tbl);
       }
@@ -1596,6 +1682,7 @@ function applyServerBookingState(
     frontTier.value = [];
     midTier.value = [];
     backTier.value = [];
+    clearBookingSubmitLock();
     updateLabels();
     nextTick(() => drawBoard());
     return;
@@ -1852,6 +1939,7 @@ function initBookingTrainMode() {
   midTier.value = [];
   backTier.value = [];
   updateLabels();
+  clearBookingSubmitLock();
   stopBookingSyncLock();
 
   updateBookingCountdown();
@@ -1898,12 +1986,12 @@ function initBookingTrainMode() {
 }
 
 function loadBookingTableCards(table: BookingTableState) {
-  currentActiveBookingTable.value = table;
-  const mySeatLabel = table.playerSeat || bookingCarriage.value?.selectedSeat || '东';
-  const myCards = table.seatCards?.[mySeatLabel] || [];
+  const mySeatLabel = table.playerSeat || bookingCarriage.value?.selectedSeat || '';
+  const myCards = mySeatLabel ? (table.seatCards?.[mySeatLabel] || []) : [];
   const hasMaskedCard = myCards.some((c: any) => !c || c.hidden || c.suit === '?' || !c.rank);
 
   if (myCards.length === 13 && !hasMaskedCard) {
+    currentActiveBookingTable.value = table;
     fullHand.value = [...myCards];
     frontTier.value = [];
     midTier.value = [];
@@ -1916,11 +2004,22 @@ function loadBookingTableCards(table: BookingTableState) {
     selectedIds.value.clear();
     historyStack.value = [];
     applyStrategy('optimal', false, myCards);
+    // 新一局手牌与三道排布全部就绪后，才恢复封牌提交按钮可点击状态
+    clearBookingSubmitLock();
+    stopBookingSyncLock();
     nextTick(() => {
       updateDimensions();
       drawBoard();
     });
   } else {
+    currentActiveBookingTable.value = null;
+    fullHand.value = [];
+    frontTier.value = [];
+    midTier.value = [];
+    backTier.value = [];
+    updateLabels();
+    clearBookingSubmitLock();
+    nextTick(() => drawBoard());
     showToast('⚠️ 当前牌桌手牌数据异常，正在重新同步...');
     if (isOnlineBooking.value) {
       fetchServerBookingState(bookingCarriage.value?.carriageNumber, false, bookingCarriage.value?.carriageId);
@@ -2053,6 +2152,8 @@ function applyBookingSubmissionOutcome(
     frontTier.value = [];
     midTier.value = [];
     backTier.value = [];
+    clearBookingSubmitLock();
+    stopBookingSyncLock();
     updateLabels();
     nextTick(() => drawBoard());
     if (!settledNotifications?.length) {
@@ -2071,7 +2172,7 @@ function applyBookingSubmissionOutcome(
   }
 }
 
-async function submitBookingHandHttp(payload: Record<string, any>, seq: number) {
+async function submitBookingHandHttp(payload: Record<string, any>, submitSeq: number) {
   try {
     const resp = await apiFetch('/api/booking/submit', {
       method: 'POST',
@@ -2079,14 +2180,28 @@ async function submitBookingHandHttp(payload: Record<string, any>, seq: number) 
       body: JSON.stringify(payload),
     });
     const data = await resp.json().catch(() => ({}));
-    if (seq !== bookingActionSeq) return;
+    if (submitSeq !== bookingSubmitSeq) return;
+    clearBookingSubmitFallback();
     if (!resp.ok || !data?.success) {
       const errText = String(data?.error || '');
+      if (data?.carriage) {
+        applyServerBookingState(data.carriage, data.archivedCarriages, data.settlementHistory, undefined, {
+          preserveExistingTable: false,
+        });
+        if (submittingBookingTableIndex.value !== null) {
+          clearBookingSubmitLock();
+        }
+        if (!errText.includes('不可重复提交')) {
+          showToast(`⚠️ ${errText || '手牌已与服务器同步，请确认后再提交'}`);
+        }
+        return;
+      }
       if (errText.includes('不可重复提交')) {
         stopBookingSyncLock();
         await fetchServerBookingState(bookingCarriage.value?.carriageNumber, false, bookingCarriage.value?.carriageId);
         return;
       }
+      clearBookingSubmitLock();
       showToast(`⚠️ ${errText || '封牌提交校验失败，请检查手牌后再试'}`);
       return;
     }
@@ -2097,18 +2212,21 @@ async function submitBookingHandHttp(payload: Record<string, any>, seq: number) 
       data.settledNotifications
     );
   } catch {
-    if (seq === bookingActionSeq) {
+    if (submitSeq === bookingSubmitSeq) {
+      clearBookingSubmitLock();
       showToast('⚠️ 网络繁忙，封牌提交未成功，请重试');
     }
   } finally {
-    if (seq === bookingActionSeq) {
+    if (submitSeq === bookingSubmitSeq) {
       stopBookingSyncLock();
     }
   }
 }
 
 async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial = false) {
-  if (!currentActiveBookingTable.value) return;
+  const activeTbl = currentActiveBookingTable.value;
+  if (!activeTbl || activeTbl.isSubmitted) return;
+  if (!isGraceAutoSubmit && (isBookingSubmitting.value || isBookingSyncing.value)) return;
 
   if (frontTier.value.length !== 3 || midTier.value.length !== 5 || backTier.value.length !== 5) {
     soundFX.playPass();
@@ -2132,6 +2250,18 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
     return;
   }
 
+  const activeSeat = activeTbl.playerSeat || bookingCarriage.value?.selectedSeat || '';
+  const dealtCards = activeSeat ? activeTbl.seatCards?.[activeSeat] : undefined;
+  if (
+    !dealtCards ||
+    dealtCards.length !== 13 ||
+    !doBookingCardsMatchDealt(frontTier.value, midTier.value, backTier.value, dealtCards)
+  ) {
+    showToast('⚠️ 检测到当前牌面与本局系统预发手牌不一致，正在为您重新同步...');
+    loadBookingTableCards(activeTbl);
+    return;
+  }
+
   const wasGraceActive = isGraceAutoSubmit || gracePeriodActive.value;
   if (gracePeriodActive.value) {
     if (graceTimer) clearInterval(graceTimer);
@@ -2140,6 +2270,8 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
     gracePeriodSeconds.value = 0;
   }
 
+  // 立即锁定并置灰封牌提交按钮，直至成功进入下一局（或失败回滚）才恢复
+  startBookingSubmitLock(activeTbl.tableIndex);
   submittedAsSpecial.value = Boolean(chosenSpecial);
   const mode = getBookingMode();
   const handTiers: SubmittedHandTiers = {
@@ -2154,7 +2286,7 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
 
   if (isOnlineBooking.value) {
     const id = getBookingPlayerIdentity();
-    const seq = ++bookingActionSeq;
+    const submitSeq = ++bookingSubmitSeq;
     startBookingSyncLock();
     const payload = {
       type: 'booking_submit_hand',
@@ -2165,75 +2297,85 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
       avatar: id.avatar,
       carriageId: bookingCarriage.value?.carriageId,
       carriageNumber: bookingCarriage.value?.carriageNumber,
-      tableIndex: currentActiveBookingTable.value.tableIndex,
-      playerSeat: currentActiveBookingTable.value.playerSeat || bookingCarriage.value?.selectedSeat,
+      tableIndex: activeTbl.tableIndex,
+      playerSeat: activeSeat,
       playerHand: handTiers,
       isGraceSubmission: wasGraceActive,
     };
 
     const sent = sendBookingWs(payload);
     if (sent) {
-      scheduleBookingWsFallback(seq, () => {
-        submitBookingHandHttp(payload, seq);
-      }, 3000);
+      scheduleBookingSubmitFallback(submitSeq, () => {
+        submitBookingHandHttp(payload, submitSeq);
+      }, 2800);
       return;
     }
 
-    await submitBookingHandHttp(payload, seq);
+    await submitBookingHandHttp(payload, submitSeq);
     return;
   }
 
-  const res = submitCurrentTableHand(mode, handTiers, wasGraceActive);
-  bookingCarriage.value = res.carriage;
-  syncLocalBookingArchives(mode);
-  showBookingModal.value = false;
-
-  soundFX.playVictory();
-  haptics.victory();
-
-  if (wasGraceActive) {
-    const autoRec = checkAndAutoSettle0600(mode, true);
-    bookingCarriage.value = getCurrentCarriage(mode);
+  try {
+    const res = submitCurrentTableHand(mode, handTiers, wasGraceActive);
+    bookingCarriage.value = res.carriage;
     syncLocalBookingArchives(mode);
-    currentActiveBookingTable.value = null;
-    fullHand.value = [];
-    frontTier.value = [];
-    midTier.value = [];
-    backTier.value = [];
-    updateLabels();
-    nextTick(() => drawBoard());
-    if (autoRec) {
-      bookingSettlementRecord.value = autoRec;
-      bookingModalType.value = 'settlement-result';
-      showBookingModal.value = true;
-      showToast('🌅 延时提交完成！剩余未提交牌局已由托管自动封牌并完成 06:00 结算！');
+    showBookingModal.value = false;
+
+    soundFX.playVictory();
+    haptics.victory();
+
+    if (wasGraceActive) {
+      const autoRec = checkAndAutoSettle0600(mode, true);
+      bookingCarriage.value = getCurrentCarriage(mode);
+      syncLocalBookingArchives(mode);
+      currentActiveBookingTable.value = null;
+      fullHand.value = [];
+      frontTier.value = [];
+      midTier.value = [];
+      backTier.value = [];
+      clearBookingSubmitLock();
+      updateLabels();
+      nextTick(() => drawBoard());
+      if (autoRec) {
+        bookingSettlementRecord.value = autoRec;
+        bookingModalType.value = 'settlement-result';
+        showBookingModal.value = true;
+        showToast('🌅 延时提交完成！剩余未提交牌局已由托管自动封牌并完成 06:00 结算！');
+        return;
+      }
+    }
+
+    if (res.isCarriageCompleted) {
+      currentActiveBookingTable.value = null;
+      fullHand.value = [];
+      frontTier.value = [];
+      midTier.value = [];
+      backTier.value = [];
+      clearBookingSubmitLock();
+      updateLabels();
+      nextTick(() => drawBoard());
+      showToast('🎉 本节车厢 10/10 局已全部封牌！顶部已解锁「退出」与「下一车厢」');
       return;
     }
-  }
 
-  if (res.isCarriageCompleted) {
-    currentActiveBookingTable.value = null;
-    fullHand.value = [];
-    frontTier.value = [];
-    midTier.value = [];
-    backTier.value = [];
-    updateLabels();
-    nextTick(() => drawBoard());
-    showToast('🎉 本节车厢 10/10 局已全部封牌！顶部已解锁「退出」与「下一车厢」');
-    return;
-  }
-
-  const nextRes = pickNextRandomTable(mode);
-  bookingCarriage.value = nextRes.carriage;
-  syncLocalBookingArchives(mode);
-  if (nextRes.activeTable) {
-    loadBookingTableCards(nextRes.activeTable);
-    const doneCnt = 10 - res.remainingTablesCount;
-    showToast(`✅ 已封牌提交 (${doneCnt}/10局)，已进入下一局！`);
+    const nextRes = pickNextRandomTable(mode);
+    bookingCarriage.value = nextRes.carriage;
+    syncLocalBookingArchives(mode);
+    if (nextRes.activeTable) {
+      loadBookingTableCards(nextRes.activeTable);
+      const doneCnt = 10 - res.remainingTablesCount;
+      showToast(`✅ 已封牌提交 (${doneCnt}/10局)，已进入下一局！`);
+    } else {
+      clearBookingSubmitLock();
+    }
+  } catch (err: any) {
+    clearBookingSubmitLock();
+    showToast(`⚠️ ${err?.message || '封牌提交失败，请重试'}`);
   }
 }
 
 function handleBookingSubmit(useSpecial = false) {
+  if (isBookingSubmitting.value || isBookingSyncing.value) return;
   submitBookingHandInternal(false, useSpecial === true);
 }
 
@@ -3371,7 +3513,7 @@ function drawBoard() {
 }
 
 function onCanvasPointerDown(e: PointerEvent) {
-  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && isBookingTableSubmitted.value)) return;
+  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && (isBookingTableSubmitted.value || isBookingSubmitting.value))) return;
   const canvas = canvasRef.value;
   if (!canvas) return;
 
@@ -3481,7 +3623,7 @@ function onCanvasPointerDown(e: PointerEvent) {
 }
 
 function onCanvasPointerMove(e: PointerEvent) {
-  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && isBookingTableSubmitted.value)) return;
+  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && (isBookingTableSubmitted.value || isBookingSubmitting.value))) return;
   const canvas = canvasRef.value;
   if (!canvas) return;
 
@@ -3545,7 +3687,7 @@ function onCanvasPointerMove(e: PointerEvent) {
 }
 
 function onCanvasPointerUp(e: PointerEvent) {
-  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && isBookingTableSubmitted.value)) return;
+  if (hasCompared.value || fullHand.value.length === 0 || (isBookingScene.value && (isBookingTableSubmitted.value || isBookingSubmitting.value))) return;
   const canvas = canvasRef.value;
   if (!canvas) return;
 
@@ -3877,13 +4019,34 @@ function onWsMessage(ev: MessageEvent) {
       if (msg.type === 'booking_error') {
         bookingActionSeq++;
         stopBookingSyncLock();
+        if (msg.action === 'submit_hand' || msg.action === 'submit') {
+          bookingSubmitSeq++;
+          clearBookingSubmitFallback();
+          if (bookingSubmitSafetyTimer) {
+            clearTimeout(bookingSubmitSafetyTimer);
+            bookingSubmitSafetyTimer = null;
+          }
+          const errStr = String(msg.error || '');
+          if (msg.carriage) {
+            applyServerBookingState(msg.carriage, undefined, undefined, undefined, { preserveExistingTable: false });
+            if (submittingBookingTableIndex.value !== null) {
+              clearBookingSubmitLock();
+            }
+            if (!errStr.includes('不可重复提交')) {
+              showToast(`⚠️ ${errStr || '手牌已重新同步，请核对后再提交'}`);
+            }
+            return;
+          }
+          if (errStr.includes('不可重复提交')) {
+            fetchServerBookingState(bookingCarriage.value?.carriageNumber, false, bookingCarriage.value?.carriageId);
+            return;
+          }
+          clearBookingSubmitLock();
+        }
         if (msg.action === 'get_carriage' && !bookingCarriage.value) {
           bookingLoadError.value = msg.error || '加载预约车厢状态失败';
         }
         showToast(`⚠️ ${msg.error || '操作未能完成'}`);
-        if (msg.carriage && msg.action === 'select_seat') {
-          bookingCarriage.value = msg.carriage;
-        }
         return;
       }
 
@@ -3971,6 +4134,12 @@ function onWsMessage(ev: MessageEvent) {
 
       if (msg.type === 'booking_submit_ack') {
         bookingActionSeq++;
+        bookingSubmitSeq++;
+        clearBookingSubmitFallback();
+        if (bookingSubmitSafetyTimer) {
+          clearTimeout(bookingSubmitSafetyTimer);
+          bookingSubmitSafetyTimer = null;
+        }
         stopBookingSyncLock();
         applyBookingSubmissionOutcome(
           msg.carriage,
@@ -4011,6 +4180,7 @@ function onWsMessage(ev: MessageEvent) {
       return;
     }
 
+    if (isBookingScene.value) return;
     if (msg.roomId && props.roomId && msg.roomId !== props.roomId) return;
     if (msg.type === 'scene_room_update') {
       if (Array.isArray(msg.players)) {
@@ -4104,7 +4274,7 @@ function onWsMessage(ev: MessageEvent) {
 }
 
 function onBookingWsOpen() {
-  if (isOnlineBooking.value) {
+  if (isOnlineBooking.value && !isBookingSubmitting.value) {
     fetchServerBookingState(
       bookingCarriage.value?.carriageNumber,
       true,
@@ -4114,7 +4284,7 @@ function onBookingWsOpen() {
 }
 
 function onBookingVisibilityRefresh() {
-  if (typeof document !== 'undefined' && document.visibilityState === 'visible' && isOnlineBooking.value) {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible' && isOnlineBooking.value && !isBookingSubmitting.value) {
     fetchServerBookingState(
       bookingCarriage.value?.carriageNumber,
       true,
@@ -4208,6 +4378,7 @@ onBeforeUnmount(() => {
   }
   if (cleanupCardLoader) cleanupCardLoader();
   clearBookingWsFallback();
+  clearBookingSubmitLock();
   if (bookingSyncSafetyTimer) clearTimeout(bookingSyncSafetyTimer);
   if (bookingTimer) clearInterval(bookingTimer);
   if (graceTimer) clearInterval(graceTimer);
