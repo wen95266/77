@@ -22,57 +22,52 @@
 
 
 
-      <!-- 预约专列顶部信息横幅 (车厢号、出战坐席、当前桌号、06:00倒计时、车厢看板入口) -->
+      <!-- 预约专列拆分双胶囊横幅 (居于顶部左右HUD中间空隙，互不遮挡：左侧车厢进度胶囊 + 右侧看板与退出胶囊) -->
       <div
         v-if="isBookingScene"
-        class="absolute top-2 left-2 right-2 sm:left-4 sm:right-4 z-25 flex items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-black/70 backdrop-blur-md border border-amber-500/40 shadow-xl pointer-events-auto select-none"
+        class="absolute top-1 left-[132px] sm:left-[144px] right-[158px] sm:right-[172px] z-35 flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-none select-none"
       >
-        <!-- Left: Carriage info & Chosen seat -->
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="text-xl sm:text-2xl animate-pulse">🚂</span>
-          <div>
-            <div class="flex items-center gap-1.5">
-              <span class="text-xs sm:text-sm font-black text-amber-300 font-serif-title">
-                预约专列 · 第 {{ bookingCarriage?.carriageNumber || 1 }} 车厢
-              </span>
-              <span
-                class="px-2 py-0.2 rounded-full text-[10px] font-bold font-mono border"
-                :class="bookingCarriage?.selectedSeat ? 'bg-amber-500/25 text-amber-300 border-amber-400/50' : 'bg-red-500/20 text-red-300 border-red-400/40'"
-              >
-                {{ bookingCarriage?.selectedSeat ? `【${bookingCarriage.selectedSeat}位】` : '待选' }}
-              </span>
-            </div>
-            <div class="text-[10px] sm:text-[11px] text-[#E6DEC8] font-mono flex items-center gap-1.5">
-              <span>桌号: <b class="text-amber-200">第 {{ currentActiveBookingTable?.tableIndex || 1 }} 桌</b></span>
-              <span>•</span>
-              <span>进度: <b class="text-emerald-300">{{ completedBookingTablesCount }} / 10 桌</b></span>
-            </div>
+        <!-- 子横幅 A：车厢号、席位与当前桌进度 -->
+        <div class="pointer-events-auto min-w-0 flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-amber-500/45 shadow-lg">
+          <span class="text-sm sm:text-base shrink-0">🚂</span>
+          <div class="flex items-center gap-1.5 min-w-0 text-[11px] sm:text-xs font-mono">
+            <span class="font-black text-amber-300 font-serif-title whitespace-nowrap truncate">
+              第{{ bookingCarriage?.carriageNumber || 1 }}车厢
+            </span>
+            <span
+              class="px-1.5 py-0.2 rounded-full text-[10px] font-bold border shrink-0"
+              :class="bookingCarriage?.selectedSeat ? 'bg-amber-500/25 text-amber-300 border-amber-400/50' : 'bg-red-500/20 text-red-300 border-red-400/40'"
+            >
+              {{ bookingCarriage?.selectedSeat ? `${bookingCarriage.selectedSeat}位` : '待选' }}
+            </span>
+            <span class="text-[#E6DEC8] whitespace-nowrap shrink-0">
+              <b class="text-amber-200">{{ currentActiveBookingTable?.tableIndex || 1 }}</b>/10桌
+              <span class="text-emerald-300 ml-0.5">(已{{ completedBookingTablesCount }})</span>
+            </span>
           </div>
         </div>
 
-        <!-- Right: 06:00 Countdown & Overview Button & Exit -->
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div class="px-2 sm:px-2.5 py-1 rounded-xl bg-black/50 border border-white/10 text-[10px] sm:text-xs text-amber-200 font-mono flex items-center gap-1 shadow-inner hidden md:flex">
-            <span>⏱️ 06:00结算:</span>
-            <span class="text-amber-300 font-bold font-mono">{{ bookingCountdownText }}</span>
+        <!-- 子横幅 B：06:00结算倒计时、车厢看板与退出按钮 -->
+        <div class="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-amber-500/45 shadow-lg">
+          <div class="px-1.5 py-0.5 rounded-lg bg-black/50 border border-white/10 text-[10px] text-amber-200 font-mono items-center gap-1 hidden lg:flex">
+            <span>⏱️</span>
+            <span class="text-amber-300 font-bold">{{ bookingCountdownText }}</span>
           </div>
 
-          <!-- 车厢看板入口 -->
           <button
             type="button"
             @click="openCarriageOverview"
-            class="px-2.5 sm:px-3 py-1 rounded-xl bg-gradient-to-r from-amber-700/80 to-amber-600/80 hover:from-amber-600 hover:to-amber-500 text-amber-100 font-bold text-xs border border-amber-400/50 shadow-md active:scale-95 cursor-pointer transition-all flex items-center gap-1"
+            class="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg bg-gradient-to-r from-amber-700/85 to-amber-600/85 hover:from-amber-600 hover:to-amber-500 text-amber-100 font-bold text-[11px] sm:text-xs border border-amber-400/50 shadow-sm active:scale-95 cursor-pointer transition-all flex items-center gap-1 whitespace-nowrap"
             title="查看当前车厢10桌提交概况与模拟结算"
           >
             <span>📜</span>
-            <span class="hidden sm:inline">车厢看板</span>
+            <span>看板</span>
           </button>
 
-          <!-- 暂存退出 -->
           <button
             type="button"
             @click="emit('exit')"
-            class="px-2 sm:px-2.5 py-1 rounded-xl bg-white/10 hover:bg-red-950/80 text-stone-300 hover:text-red-200 font-bold text-xs border border-white/15 active:scale-95 cursor-pointer transition-all"
+            class="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg bg-white/10 hover:bg-red-950/80 text-stone-200 hover:text-red-200 font-bold text-[11px] sm:text-xs border border-white/15 active:scale-95 cursor-pointer transition-all whitespace-nowrap"
             title="暂存当前理牌进度并返回茶楼大厅"
           >
             <span>🚪 退出</span>
@@ -85,7 +80,7 @@
         v-if="!hasCompared && !isBookingScene"
         class="absolute left-1/2 transform -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-gradient-to-r from-red-950/90 via-red-900/95 to-amber-950/90 border border-red-500/80 shadow-[0_4px_16px_rgba(239,68,68,0.45)] backdrop-blur-md text-red-200 flex items-center gap-1.5 font-mono font-bold text-xs sm:text-sm tabular-nums select-none pointer-events-none transition-all top-2.5 sm:top-3.5"
         :class="{ 'animate-pulse ring-2 ring-red-400 border-red-400': arrangeCountdown <= 10 }"
-        title="思考理牌时间上限60秒"
+        title="思考理牌时间上限90秒"
       >
         <span class="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
         <span class="text-xs sm:text-sm font-black text-amber-300">⏱️ {{ arrangeCountdown }}s</span>
@@ -95,7 +90,7 @@
       <div
         v-if="mySpecialHand && !hasCompared"
         class="absolute left-1/2 transform -translate-x-1/2 z-30 flex items-center gap-2 px-3 sm:px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-950/95 via-amber-900/95 to-yellow-950/95 border-2 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.6)] backdrop-blur-md animate-pulse select-none"
-        :class="isBookingScene ? 'top-14' : 'top-2.5'"
+        :class="isBookingScene ? 'top-11' : 'top-2.5'"
       >
         <span class="text-base sm:text-lg">👑</span>
         <span class="text-xs sm:text-sm font-black text-amber-300 font-serif-title">
@@ -884,7 +879,7 @@ const isWaitingShowdown = ref(false);
 const submittedSeats = ref<Set<number>>(new Set<number>());
 const remoteSubmittedHands = ref<Map<number, { front: Card[]; mid: Card[]; back: Card[]; specialHand?: SpecialHandResult | null; isSpecial?: boolean }>>(new Map());
 const submittedAsSpecial = ref(false);
-const arrangeCountdown = ref(60);
+const arrangeCountdown = ref(90);
 let arrangeTimer: any = null;
 
 const isAllOtherPlayersBots = computed(() => {
@@ -2249,7 +2244,7 @@ function handleReconnectSync(msg: any) {
     const nowRef = Number(msg.serverTs || Date.now());
     if (dealStart > 0 && nowRef >= dealStart) {
       const elapsedSec = Math.floor((nowRef - dealStart) / 1000);
-      arrangeCountdown.value = Math.max(1, 60 - elapsedSec);
+      arrangeCountdown.value = Math.max(1, 90 - elapsedSec);
     }
   } else {
     hasClickedReady.value = matchedSelfReady;
@@ -2399,7 +2394,7 @@ function dealNewMatch(forceReApply = false, overrideDeal?: any) {
     clearInterval(arrangeTimer);
     arrangeTimer = null;
   }
-  arrangeCountdown.value = 60;
+  arrangeCountdown.value = 90;
   if (!isBookingScene.value) {
     arrangeTimer = setInterval(() => {
       if (hasCompared.value) {

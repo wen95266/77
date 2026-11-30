@@ -1775,7 +1775,7 @@ func tickShisanshuiRoom(ctx *HubContext, room *RoomState, now int64) {
 			}
 		}
 	}
-	if onlyAutoRemaining || (room.LastTurnTs > 0 && now-room.LastTurnTs > 60000) {
+	if onlyAutoRemaining || (room.LastTurnTs > 0 && now-room.LastTurnTs > 90000) {
 		room.LastTurnTs = now
 		settleShisanshuiRound(ctx, room, !onlyAutoRemaining)
 	}

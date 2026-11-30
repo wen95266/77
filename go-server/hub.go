@@ -2606,6 +2606,9 @@ func (h *Hub) tickRooms() {
 		}
 
 		baseTimeout := int64(60000)
+		if room.GameType == "mahjong" {
+			baseTimeout = 90000
+		}
 		if isConnectedManualAuto {
 			baseTimeout = 2600
 		} else if isAuto {

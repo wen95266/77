@@ -589,7 +589,7 @@ const readyPlayersCount = computed(() => {
 
 const isAutoHost = ref(false);
 const isDrawStalemate = ref(false);
-const turnCountdown = ref(60);
+const turnCountdown = ref(90);
 let countdownInterval: any = null;
 let autoHostTimer: any = null;
 
@@ -645,7 +645,7 @@ function startTurnCountdown() {
     checkAutoHostTurn();
     return;
   }
-  turnCountdown.value = 60;
+  turnCountdown.value = 90;
   drawTable();
   countdownInterval = setInterval(() => {
     if (hasWon.value || isDrawStalemate.value) {

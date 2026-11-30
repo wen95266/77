@@ -327,8 +327,11 @@
             <span class="tabular-nums font-bold">{{ userProfile.coins }}</span>
           </button>
 
-          <!-- 语音聊天按钮 (原麦克风按钮改名为语音聊天，始终可见) -->
-          <div class="relative flex items-center shrink-0">
+          <!-- 语音聊天按钮 (仅实时联机对战显示，试玩模式与十三张预约场隐藏) -->
+          <div
+            v-if="!isPracticeMode && !isArenaBookingScene"
+            class="relative flex items-center shrink-0"
+          >
             <!-- 待机状态：点击开始录音 -->
             <button
               v-if="!isRecordingVoice"
@@ -1112,6 +1115,11 @@ const currentSceneDisplayName = computed(() => {
     return '经典烟三 · 5--10分场';
   }
   return '未加入任何游戏';
+});
+
+const isArenaBookingScene = computed(() => {
+  const mode = activeSceneMode.value || (activeGameType.value === 'shisanshui' ? activeShisanshuiScene.value : '');
+  return Boolean(activeGameType.value === 'shisanshui' && typeof mode === 'string' && mode.includes('booking'));
 });
 
 // Category tabs for compact lobby
