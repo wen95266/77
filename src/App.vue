@@ -107,12 +107,12 @@
     <!-- ======================================================== -->
     <main v-if="currentView === 'lobby'" class="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-3 flex flex-col justify-center overflow-hidden">
       <!-- 所有游戏板块 (三大经典国粹游戏，横屏三列沉浸式卡片) -->
-      <div class="grid grid-cols-3 gap-3.5 sm:gap-5 w-full h-[calc(100%-8px)] max-h-[310px] items-stretch">
+      <div class="grid grid-cols-3 gap-3.5 sm:gap-5 w-full h-[calc(100%-8px)] max-h-[340px] items-stretch">
         <div
           v-for="g in GAME_MODULES"
           :key="g.id"
           @click="enterGame(g.id)"
-          class="game-compact-card group relative rounded-2xl p-3 border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer hover:-translate-y-1 hover:shadow-xl active:scale-[0.98]"
+          class="game-compact-card group relative rounded-2xl p-2.5 sm:p-3 border transition-all duration-300 flex flex-col justify-between overflow-hidden cursor-pointer hover:-translate-y-1 hover:shadow-xl active:scale-[0.98]"
           :class="[g.cardBg, g.cardBorder]"
           :style="{
             boxShadow: `0 8px 24px -4px ${g.glowColor}, 0 12px 18px -4px rgba(0,0,0,0.5)`
@@ -155,7 +155,7 @@
             </div>
 
             <!-- 中部：SVG图片展示区 (烟三固定显示，十三张扇形显示同花顺) -->
-            <div class="flex items-center justify-center py-1">
+            <div class="flex items-center justify-center py-0.5">
               <template v-if="g.id === 'yansan'">
                 <div class="flex items-center gap-2">
                   <div class="w-16 h-24 sm:w-20 sm:h-30 rounded-md overflow-hidden shadow-md flex items-center justify-center transition-transform duration-500 group-hover:scale-105 border border-[#D8C7B0] bg-[#FFFDF8]">
@@ -219,23 +219,24 @@
               </template>
             </div>
 
-            <!-- 专属在线人数状态微缩条 -->
+            <!-- 专属在线人数状态横幅 -->
             <div
-              class="w-full py-1 px-2.5 rounded-lg border flex items-center justify-between text-[10px] sm:text-[11px] shadow-xs transition-transform group-hover:scale-[1.02] bg-[#FAF4E8] border-[#D8C7B0]"
+              class="w-full min-h-[38px] sm:min-h-[44px] py-2 px-3 rounded-xl border flex items-center justify-between shadow-xs transition-transform group-hover:scale-[1.02] bg-[#FAF4E8] border-[#D8C7B0]"
             >
-              <span class="font-bold text-[#3C2C1E] flex items-center gap-1 font-serif">
-                <span class="text-amber-600">🔥</span>
+              <span class="font-bold text-[#3C2C1E] flex items-center gap-1.5 font-serif text-[11px] sm:text-xs">
+                <span class="text-amber-600 text-xs sm:text-sm">🔥</span>
                 <span>当前在线人数</span>
               </span>
-              <span class="text-[#5C4533] font-mono font-bold shrink-0 flex items-center gap-1.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span>{{ g.onlinePlayers.toLocaleString() }} 人</span>
+              <span class="text-[#3C2C1E] font-mono shrink-0 flex items-baseline gap-1">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 self-center mr-0.5"></span>
+                <span class="text-base sm:text-lg font-black tabular-nums leading-none text-[#2A1E14]">{{ g.onlinePlayers.toLocaleString() }}</span>
+                <span class="text-[11px] sm:text-xs font-bold text-[#5C4533]">人</span>
               </span>
             </div>
           </div>
 
           <!-- 底部动作栏：准入与一键入座 -->
-          <div class="relative z-10 pt-2 mt-2 border-t border-[#D8C7B0] flex items-center justify-between">
+          <div class="relative z-10 pt-1.5 mt-1.5 border-t border-[#D8C7B0] flex items-center justify-between">
             <span class="text-[10px] sm:text-[11px] font-mono font-bold text-[#5C4533]">
               🪙 准入 {{ g.baseStake }} 分
             </span>
