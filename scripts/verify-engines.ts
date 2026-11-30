@@ -37,6 +37,7 @@ import {
   shouldSmartKongHand,
   findSmartSelfKong,
   findSmartBestDiscardIdx,
+  normalizeServerMelds,
 } from '../src/games/mahjong/aiWinEngine.ts';
 
 function yCard(rank: number, suit: '♠' | '♥' | '♣' | '♦'): YansanCard {
@@ -716,6 +717,32 @@ function runMahjongTests() {
   // Seat 3 wins Zimo 0 Ma (+30) + kong (-20) = +10; Seat 0 (-10 + 10 = 0); Seat 1 (-10 - 10 = -20); Seat 2 (-10 + 20 = +10)
   assert.deepEqual(kongPlusZeroMa.netCoinsPerSeat, [0, -20, 10, 10]);
   assert.equal(kongPlusZeroMa.netCoinsPerSeat.reduce((a, b) => a + b, 0), 0, 'Kong + Zimo settlement must be zero-sum');
+
+  // 7b. Concealed Kong (暗杠) preserves gangType='an' via normalizeServerMelds & reveals face tiles in winningMelds
+  const serverAnGangMeld = [
+    {
+      type: 'gang',
+      gangType: 'an',
+      seat: 0,
+      tile: mjTile('tong', 8, 'an8'),
+      tiles: [mjTile('tong', 8, 'a0'), mjTile('tong', 8, 'a1'), mjTile('tong', 8, 'a2'), mjTile('tong', 8, 'a3')],
+    },
+  ];
+  const normAnMelds = normalizeServerMelds(serverAnGangMeld);
+  assert.equal(normAnMelds.length, 1);
+  assert.equal(normAnMelds[0].length, 4);
+  assert.equal(normAnMelds[0][0].gangType, 'an', 'normalizeServerMelds must preserve gangType=an');
+  const anGangSettle = computeMahjongSettlement(
+    0,
+    stdWin.slice(0, 11),
+    serverAnGangMeld as any,
+    zeroHitWallMa,
+    'hongzhong-6',
+    [30, -10, -10, -10]
+  );
+  assert.equal(anGangSettle.winningMelds[0].length, 4);
+  assert.equal(anGangSettle.winningMelds[0][0].gangType, 'an', 'Settlement winningMelds must preserve gangType=an');
+  assert.equal(anGangSettle.winningMelds[0][0].hidden, false, 'Settlement winningMelds must reveal tile faces (hidden=false)');
 
   // 8. Client settlement helper fallback consistency (0-Ma Zimo + tie stalemate)
   const fallbackSelfWin = calculateMahjongSettlement({ winner: 0, payoutPerOpponent: 10 });

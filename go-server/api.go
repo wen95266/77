@@ -661,6 +661,29 @@ func setupRoutes(h *Hub, tm *TelegramManager) http.Handler {
 	// =========================================================================
 	// 4. Shisanshui Multi-Table Booking Train HTTP APIs
 	// =========================================================================
+	mux.HandleFunc("/api/booking/my-status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		q := r.URL.Query()
+		fbID := q.Get("playerId")
+		if fbID == "" {
+			fbID = q.Get("userId")
+		}
+		userID, _, _, errSt, errMsg := bookingUserFromRequest(r, h, fbID)
+		if errSt != 0 {
+			sendJSON(w, errSt, map[string]interface{}{"success": false, "error": errMsg})
+			return
+		}
+		joined := h.booking.GetUserBookingStatus(userID)
+		sendJSON(w, http.StatusOK, map[string]interface{}{
+			"success":     true,
+			"joinedRooms": joined,
+			"serverTs":    nowMs(),
+		})
+	})
+
 	mux.HandleFunc("/api/booking/carriage", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

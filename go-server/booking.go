@@ -539,11 +539,46 @@ func projectCarriageForUser(car *ServerMultiBookingCarriage, userID string, isSi
 			s := prog.SelectedSeat
 			selectedSeat = &s
 		}
-		if prog.UnplayedTableIndices != nil {
-			unplayed = append([]int{}, prog.UnplayedTableIndices...)
+		seatLabel := prog.SelectedSeat
+		submittedMap := make(map[int]bool, len(car.Tables))
+		if seatLabel != "" {
+			for _, tbl := range car.Tables {
+				if s, ok := tbl.SeatSubmissions[seatLabel]; ok && s.PlayerID == userID {
+					submittedMap[tbl.TableIndex] = true
+				}
+			}
 		}
-		activeIdx = prog.CurrentActiveTableIndex
-		isCompleted = prog.IsCompleted
+		if prog.IsCompleted || len(submittedMap) >= len(car.Tables) {
+			unplayed = []int{}
+			isCompleted = true
+			activeIdx = nil
+		} else {
+			filtered := make([]int, 0, len(car.Tables)-len(submittedMap))
+			seen := make(map[int]bool, len(car.Tables))
+			for _, idx := range prog.UnplayedTableIndices {
+				if idx >= 1 && idx <= len(car.Tables) && !submittedMap[idx] && !seen[idx] {
+					seen[idx] = true
+					filtered = append(filtered, idx)
+				}
+			}
+			if len(filtered) == 0 {
+				for _, tbl := range car.Tables {
+					if !submittedMap[tbl.TableIndex] {
+						filtered = append(filtered, tbl.TableIndex)
+					}
+				}
+			}
+			unplayed = filtered
+			if len(unplayed) == 0 {
+				isCompleted = true
+				activeIdx = nil
+			} else {
+				activeIdx = prog.CurrentActiveTableIndex
+				if activeIdx != nil && submittedMap[*activeIdx] {
+					activeIdx = nil
+				}
+			}
+		}
 		completedAt = prog.CompletedAt
 		settledCycleKey = prog.SettledCycleKey
 	}
@@ -1143,9 +1178,29 @@ func (bm *BookingManager) PickTable(sceneMode, userID, reqCid string, reqNum, sp
 			"archivedCarriages": buildArchivedCarriages(st, sceneMode, userID, car.CarriageID),
 		}
 	}
-	chosen := prog.UnplayedTableIndices[rand.Intn(len(prog.UnplayedTableIndices))]
+	cleanUnplayed := make([]int, 0, len(prog.UnplayedTableIndices))
+	for _, idx := range prog.UnplayedTableIndices {
+		if idx >= 1 && idx <= len(car.Tables) {
+			if sub, ok := car.Tables[idx-1].SeatSubmissions[prog.SelectedSeat]; ok && sub.PlayerID == userID {
+				continue
+			}
+			cleanUnplayed = append(cleanUnplayed, idx)
+		}
+	}
+	prog.UnplayedTableIndices = cleanUnplayed
+	if len(cleanUnplayed) == 0 {
+		prog.IsCompleted = true
+		prog.CurrentActiveTableIndex = nil
+		bm.saveStoreLocked(st)
+		return map[string]interface{}{
+			"ok":                true,
+			"carriage":          projectCarriageForUser(car, userID, false),
+			"archivedCarriages": buildArchivedCarriages(st, sceneMode, userID, car.CarriageID),
+		}
+	}
+	chosen := cleanUnplayed[rand.Intn(len(cleanUnplayed))]
 	if specificTable > 0 {
-		for _, idx := range prog.UnplayedTableIndices {
+		for _, idx := range cleanUnplayed {
 			if idx == specificTable {
 				chosen = specificTable
 				break
@@ -1225,10 +1280,13 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 		GraceFor0600Cycle: graceCycle,
 	}
 
-	// Remove from unplayed
-	var nextUnplayed []int
+	// Remove from unplayed (never leave nil slice so JSON always marshals as [])
+	nextUnplayed := make([]int, 0, len(prog.UnplayedTableIndices))
 	for _, idx := range prog.UnplayedTableIndices {
 		if idx != tableIndex {
+			if existingSub, ok := car.Tables[idx-1].SeatSubmissions[seat]; ok && existingSub.PlayerID == userID {
+				continue
+			}
 			nextUnplayed = append(nextUnplayed, idx)
 		}
 	}
@@ -1243,7 +1301,7 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 	}
 
 	if occ := car.SeatOccupants[seat]; occ != nil {
-		occ.SubmittedCount = 10 - len(nextUnplayed)
+		occ.SubmittedCount = len(car.Tables) - len(nextUnplayed)
 	}
 
 	notifs := run0600SweepLocked(bm, st, userID, "")
@@ -1316,6 +1374,14 @@ func (bm *BookingManager) AdvanceCarriage(sceneMode, userID, playerName, avatar 
 		targetNum = curNum
 	}
 	car := getOrAssignCarriageForUser(st, sceneMode, userID, "", targetNum, createFresh)
+	// 若从已通关车厢推进到下一节车厢，且目标车厢已满员或四人场已开局锁定（当前玩家不在其中），自动为其开启同场次可入座的新车组
+	if !createFresh && targetNum > curNum && car != nil {
+		_, alreadyInTarget := car.PlayerProgress[userID]
+		maxSeats := len(getBookingSeats(sceneMode))
+		if !alreadyInTarget && (len(car.SeatOccupants) >= maxSeats || (sceneMode != "eight-booking" && isBookingCarriageStarted(car))) {
+			car = getOrAssignCarriageForUser(st, sceneMode, userID, "", targetNum, true)
+		}
+	}
 	bm.saveStoreLocked(st)
 
 	_ = playerName
@@ -1400,6 +1466,82 @@ func (bm *BookingManager) AckSettlements(userID string) {
 	st := bm.loadStoreLocked()
 	st.UserUnreadSettlements[userID] = []BookingSettlementRecord{}
 	bm.saveStoreLocked(st)
+}
+
+func (bm *BookingManager) GetUserBookingStatus(userID string) []map[string]interface{} {
+	joined := make([]map[string]interface{}, 0, 2)
+	if userID == "" || userID == "guest" {
+		return joined
+	}
+	bm.mu.Lock()
+	defer bm.mu.Unlock()
+	st := bm.loadStoreLocked()
+	_ = run0600SweepLocked(bm, st, userID, "")
+
+	for _, mode := range []string{"four-booking", "eight-booking"} {
+		sceneName := "四人预约场"
+		if mode == "eight-booking" {
+			sceneName = "八人预约场"
+		}
+		uKey := bookingUserModeKey(userID, mode)
+		curCid := st.UserCurrentCarriageID[uKey]
+
+		var candidates []*ServerMultiBookingCarriage
+		for _, car := range st.Carriages {
+			if car == nil || car.SceneMode != mode {
+				continue
+			}
+			prog := car.PlayerProgress[userID]
+			if prog == nil || prog.SelectedSeat == "" || prog.SettledCycleKey != "" {
+				continue
+			}
+			candidates = append(candidates, car)
+		}
+		if len(candidates) == 0 {
+			continue
+		}
+
+		// Prefer the active current carriage if joined & unsettled; otherwise pick latest unsettled carriage
+		var chosen *ServerMultiBookingCarriage
+		for _, car := range candidates {
+			if curCid != "" && car.CarriageID == curCid {
+				chosen = car
+				break
+			}
+		}
+		if chosen == nil {
+			sort.Slice(candidates, func(i, j int) bool {
+				if candidates[i].CarriageNumber != candidates[j].CarriageNumber {
+					return candidates[i].CarriageNumber > candidates[j].CarriageNumber
+				}
+				return candidates[i].GroupIndex > candidates[j].GroupIndex
+			})
+			chosen = candidates[0]
+		}
+
+		prog := chosen.PlayerProgress[userID]
+		submittedCount := 0
+		for _, tbl := range chosen.Tables {
+			if sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]; ok && sub.PlayerID == userID {
+				submittedCount++
+			}
+		}
+		isDone := prog.IsCompleted || submittedCount >= len(chosen.Tables)
+
+		joined = append(joined, map[string]interface{}{
+			"sceneMode":             mode,
+			"sceneName":             sceneName,
+			"carriageId":            chosen.CarriageID,
+			"carriageNumber":        chosen.CarriageNumber,
+			"groupIndex":            chosen.GroupIndex,
+			"selectedSeat":          prog.SelectedSeat,
+			"submittedCount":        submittedCount,
+			"totalTables":           len(chosen.Tables),
+			"isCompleted":           isDone,
+			"pendingCarriagesCount": len(candidates),
+		})
+	}
+	return joined
 }
 
 func (bm *BookingManager) GetActiveBookingRoomStats() map[string]*SceneWaitingStat {
@@ -1763,6 +1905,15 @@ func handleBookingWsMessage(ctx *HubContext, conn *WSConn, rawMap map[string]int
 
 	case "booking_ack_settlement":
 		ctx.Booking.AckSettlements(finalUid)
+		return true
+
+	case "booking_my_status":
+		joined := ctx.Booking.GetUserBookingStatus(finalUid)
+		ctx.SendToConn(conn, map[string]interface{}{
+			"type":        "booking_my_status",
+			"joinedRooms": joined,
+			"serverTs":    nowMs(),
+		})
 		return true
 	}
 

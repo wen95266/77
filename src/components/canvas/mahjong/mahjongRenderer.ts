@@ -498,12 +498,20 @@ export function renderMahjongTableFrame(canvas: HTMLCanvasElement, state: Mahjon
     const tilesStartX = labelX + 62;
     let curX = tilesStartX;
     opp.melds.forEach((set) => {
+      const isAnGang = set.some((t) => t.gangType === 'an' || t.hidden);
       set.forEach((t) => {
-        renderMahjongTile(ctx, t, curX, rowY, oppTileW, oppTileH, {
-          isSmall: true,
-          borderColor: opp.color,
-          borderWidth: 1.5,
-        });
+        if (isAnGang) {
+          renderMahjongTileBack(ctx, curX, rowY, oppTileW, oppTileH, {
+            borderColor: opp.color,
+            borderWidth: 1.5,
+          });
+        } else {
+          renderMahjongTile(ctx, t, curX, rowY, oppTileW, oppTileH, {
+            isSmall: true,
+            borderColor: opp.color,
+            borderWidth: 1.5,
+          });
+        }
         curX += oppTileW + 2;
       });
       curX += 8;
@@ -558,8 +566,13 @@ export function renderMahjongTableFrame(canvas: HTMLCanvasElement, state: Mahjon
     ctx.restore();
 
     state.meldedTiles.forEach((set) => {
+      const isAnGang = set.some((t) => t.gangType === 'an' || t.hidden);
       set.forEach((t) => {
-        renderMahjongTile(ctx, t, meldOffsetX, meldY, meldTileW, meldTileH, { isSmall: true });
+        if (isAnGang) {
+          renderMahjongTileBack(ctx, meldOffsetX, meldY, meldTileW, meldTileH);
+        } else {
+          renderMahjongTile(ctx, t, meldOffsetX, meldY, meldTileW, meldTileH, { isSmall: true });
+        }
         meldOffsetX += meldTileW + meldGap;
       });
       meldOffsetX += meldSetGap - meldGap;

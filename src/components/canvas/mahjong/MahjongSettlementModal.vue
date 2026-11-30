@@ -77,7 +77,7 @@
         <div class="flex items-center justify-start sm:justify-center gap-1 sm:gap-1.5 overflow-x-auto py-0.5 max-w-full">
           <template v-for="(set, sIdx) in settledWinningMelds" :key="`meld-${sIdx}`">
             <div class="flex items-center gap-0.5 bg-[#EFE5D3] px-1 py-0.5 rounded-lg border border-[#C89B3C]/50 shrink-0">
-              <span class="text-[9px] font-bold text-[#8B2516] mr-0.5">{{ set.length === 4 ? '杠' : '碰' }}</span>
+              <span class="text-[9px] font-bold text-[#8B2516] mr-0.5">{{ getMeldLabel(set) }}</span>
               <template v-for="(tile, tIdx) in set" :key="`meld-t-${tIdx}`">
                 <div class="relative h-[34px] sm:h-[40px] w-[23px] sm:w-[27px] rounded bg-gradient-to-b from-[#FFFDF8] via-[#FAF4E8] to-[#EFE2C8] border border-[#C89B3C]/90 shadow-2xs flex items-center justify-center p-0.5 shrink-0">
                   <img :src="getMahjongImagePath(tile)" :alt="tile.text" class="w-full h-full object-contain pointer-events-none drop-shadow-2xs" />
@@ -348,6 +348,15 @@ const emit = defineEmits<{
   (e: 'leave'): void;
   (e: 'restart'): void;
 }>();
+
+function getMeldLabel(set: MahjongTile[]): string {
+  if (set.length !== 4) return '碰';
+  const gType = set.find((t) => t?.gangType)?.gangType;
+  if (gType === 'an') return '暗杠';
+  if (gType === 'ming') return '明杠';
+  if (gType === 'bu') return '补杠';
+  return '杠';
+}
 
 const cardPaperStyle = {
   backgroundColor: '#EFE5D3',

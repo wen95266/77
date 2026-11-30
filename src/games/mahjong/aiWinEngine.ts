@@ -7,6 +7,7 @@ export interface MahjongTile {
   discardBy?: number;
   hidden?: boolean;
   isRedDragon?: boolean;
+  gangType?: 'ming' | 'an' | 'bu';
 }
 
 export interface WinningBreakdown {
@@ -94,10 +95,18 @@ export function normalizeServerMelds(rawMelds: any[]): MahjongTile[][] {
   return rawMelds
     .map((m: any) => {
       if (Array.isArray(m)) return m;
-      if (Array.isArray(m?.tiles) && m.tiles.length > 0) return m.tiles;
+      const gType: 'ming' | 'an' | 'bu' | undefined =
+        m?.gangType === 'an' || m?.gangType === 'ming' || m?.gangType === 'bu' ? m.gangType : undefined;
+      if (Array.isArray(m?.tiles) && m.tiles.length > 0) {
+        return gType ? m.tiles.map((t: any) => ({ ...t, gangType: t?.gangType || gType })) : m.tiles;
+      }
       if (m && m.tile) {
         const cnt = m.type === 'gang' ? 4 : 3;
-        return Array.from({ length: cnt }, (_, i) => ({ ...m.tile, id: `${m.tile.id}-m-${i}` }));
+        return Array.from({ length: cnt }, (_, i) => ({
+          ...m.tile,
+          id: `${m.tile.id}-m-${i}`,
+          ...(gType ? { gangType: gType } : {}),
+        }));
       }
       return [];
     })
@@ -587,6 +596,7 @@ function buildVisibleCountsMap(ctx: Partial<MahjongAiContext>): Record<string, n
   (ctx.oppMelds || []).forEach((playerMelds) => {
     playerMelds.forEach((meld) => {
       meld.forEach((t) => {
+        if (t.hidden || t.gangType === 'an') return;
         const key = `${t.type}-${t.value}`;
         visibleCounts[key] = (visibleCounts[key] || 0) + 1;
       });

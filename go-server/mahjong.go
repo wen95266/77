@@ -358,7 +358,14 @@ func computeMahjongSettlement(winnerSeat int, winningHand []MahjongTile, melds [
 	var winningMelds [][]MahjongTile
 	for _, m := range melds {
 		if len(m.Tiles) > 0 {
-			winningMelds = append(winningMelds, sortMahjongTiles(m.Tiles))
+			sortedMeld := sortMahjongTiles(m.Tiles)
+			for i := range sortedMeld {
+				sortedMeld[i].Hidden = false
+				if m.GangType != "" {
+					sortedMeld[i].GangType = m.GangType
+				}
+			}
+			winningMelds = append(winningMelds, sortedMeld)
 		} else {
 			cnt := 3
 			if m.Type == "gang" {
@@ -368,6 +375,10 @@ func computeMahjongSettlement(winnerSeat int, winningHand []MahjongTile, melds [
 			for i := 0; i < cnt; i++ {
 				tCopy := m.Tile
 				tCopy.ID = m.Tile.ID + "-m-" + itoa(i)
+				tCopy.Hidden = false
+				if m.GangType != "" {
+					tCopy.GangType = m.GangType
+				}
 				arr[i] = tCopy
 			}
 			winningMelds = append(winningMelds, arr)
@@ -1359,17 +1370,43 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 			if rSeat != seat {
 				maskedSupp = maskHiddenMahjongTile(&suppTile)
 			}
+			evtTile := targetTile
+			evtMeldTiles := make([]MahjongTile, len(meldTiles))
+			copy(evtMeldTiles, meldTiles)
+			for i := range evtMeldTiles {
+				evtMeldTiles[i].GangType = gangType
+			}
+			if gangType == "an" && rSeat != seat {
+				evtTile = *maskHiddenMahjongTile(&targetTile)
+				evtTile.GangType = "an"
+				for i := range evtMeldTiles {
+					mt := *maskHiddenMahjongTile(&evtMeldTiles[i])
+					mt.GangType = "an"
+					evtMeldTiles[i] = mt
+				}
+			}
+			evtHistory := make([]MahjongKongRecord, len(ex.KongHistory))
+			for i, rec := range ex.KongHistory {
+				if rec.GangType == "an" && rec.Seat != rSeat {
+					rec.Tile = *maskHiddenMahjongTile(&rec.Tile)
+					rec.Tile.GangType = "an"
+				}
+				evtHistory[i] = rec
+			}
 			evt := map[string]interface{}{
 				"action":         "gang",
 				"seat":           seat,
 				"gangType":       gangType,
-				"tile":           targetTile,
-				"meldTiles":      meldTiles,
+				"tile":           evtTile,
+				"meldTiles":      evtMeldTiles,
 				"suppTile":       maskedSupp,
 				"wallRemaining":  ex.WallRemaining,
 				"kongDeltas":     deltas,
 				"seatKongScores": bs.SeatKongScores,
-				"kongHistory":    append([]MahjongKongRecord{}, ex.KongHistory...),
+				"kongHistory":    evtHistory,
+			}
+			if fromSeatPtr != nil {
+				evt["fromSeat"] = *fromSeatPtr
 			}
 			if canceledSeat != nil {
 				evt["canceledDrawSeat"] = *canceledSeat

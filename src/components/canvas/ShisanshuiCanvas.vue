@@ -44,10 +44,10 @@
               {{ bookingCarriage?.selectedSeat ? `${bookingCarriage.selectedSeat}位` : '选座' }}
             </button>
             <span class="text-[#E6DEC8] whitespace-nowrap shrink-0">
-              <template v-if="currentActiveBookingTable">
+              <template v-if="currentActiveBookingTable && !isBookingCarriageCompleted">
                 <b class="text-amber-200">{{ currentActiveBookingTable.tableIndex }}</b>/10桌
               </template>
-              <template v-else-if="bookingCarriage?.isCompleted">
+              <template v-else-if="isBookingCarriageCompleted">
                 <b class="text-emerald-300">10/10</b>通关
               </template>
               <template v-else>
@@ -58,12 +58,24 @@
           </div>
         </div>
 
-        <!-- 子横幅 B：06:00结算倒计时、车厢看板与退出按钮 -->
+        <!-- 子横幅 B：06:00结算倒计时、下一车厢、车厢看板与退出按钮 -->
         <div class="pointer-events-auto shrink-0 flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-amber-500/45 shadow-lg">
           <div class="px-1.5 py-0.5 rounded-lg bg-black/50 border border-white/10 text-[10px] text-amber-200 font-mono items-center gap-1 hidden md:flex">
             <span>⏱️</span>
             <span class="text-amber-300 font-bold">{{ bookingCountdownText }}</span>
           </div>
+
+          <button
+            v-if="isBookingCarriageCompleted"
+            type="button"
+            :disabled="isBookingSyncing"
+            @click="onBookingAdvanceCarriage(false)"
+            class="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black font-black text-[11px] sm:text-xs border border-yellow-200 shadow-sm active:scale-95 cursor-pointer transition-all flex items-center gap-1 whitespace-nowrap animate-pulse disabled:opacity-50"
+            title="当前车厢 10/10 已通关，点击继续下一节车厢"
+          >
+            <span>🚂</span>
+            <span>下一车厢</span>
+          </button>
 
           <button
             type="button"
@@ -139,15 +151,15 @@
             </button>
           </template>
 
-          <template v-else-if="bookingCarriage?.isCompleted">
+          <template v-else-if="isBookingCarriageCompleted">
             <div class="text-2xl">🎉</div>
             <div class="text-sm font-black text-emerald-300">
-              第 {{ bookingCarriage.carriageNumber }} 节车厢 10 桌已全部封牌通关！
+              第 {{ bookingCarriage?.carriageNumber || 1 }} 节车厢 10/10 桌已全部封牌通关！
             </div>
             <div class="text-[11px] text-stone-300">
-              每日凌晨 06:00 统一比水结算；您可查看看板或立即开启下一节车厢。
+              每日凌晨 06:00 统一比水结算；您可查看看板或立即继续下一车厢。
             </div>
-            <div class="flex items-center justify-center gap-2 pt-1">
+            <div class="flex items-center justify-center gap-2 pt-1 flex-wrap">
               <button
                 type="button"
                 @click="openCarriageOverview"
@@ -157,10 +169,11 @@
               </button>
               <button
                 type="button"
+                :disabled="isBookingSyncing"
                 @click="onBookingAdvanceCarriage(false)"
-                class="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black cursor-pointer active:scale-95"
+                class="px-4 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black text-xs font-black cursor-pointer active:scale-95 shadow-lg animate-pulse disabled:opacity-50"
               >
-                🚂 发车下一节
+                🚂 继续下一车厢 (第 {{ (bookingCarriage?.carriageNumber || 1) + 1 }} 节)
               </button>
             </div>
           </template>
@@ -352,9 +365,27 @@
           </template>
         </div>
 
+        <!-- 预约场 10/10 已通关：直接显示继续下一车厢按钮 -->
+        <button
+          v-if="isBookingScene && isBookingCarriageCompleted"
+          type="button"
+          @click="onBookingAdvanceCarriage(false)"
+          :disabled="isBookingSyncing"
+          class="w-full px-1.5 py-2 text-xs font-black rounded-xl bg-gradient-to-r from-amber-500 via-yellow-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-black disabled:opacity-50 shadow-[0_4px_18px_rgba(245,158,11,0.7)] ring-2 ring-yellow-300 transition-all active:scale-95 cursor-pointer flex flex-col items-center justify-center leading-tight animate-pulse"
+          :title="`第 ${bookingCarriage?.carriageNumber || 1} 节车厢 10/10 已通关，点击继续第 ${(bookingCarriage?.carriageNumber || 1) + 1} 节车厢`"
+        >
+          <span class="flex items-center gap-1">
+            <span>🚂</span>
+            <span>继续下一车厢</span>
+          </span>
+          <span class="text-[9px] font-mono font-bold mt-0.5">
+            10/10通关 · 第{{ (bookingCarriage?.carriageNumber || 1) + 1 }}节
+          </span>
+        </button>
+
         <!-- 预约场：封牌提交按钮 (放弃免摆时按正常牌型封牌比水) -->
         <button
-          v-if="isBookingScene"
+          v-else-if="isBookingScene"
           type="button"
           @click="handleBookingSubmit(false)"
           :disabled="!currentActiveBookingTable || !isExactTierCounts || isBookingTableSubmitted || isCurrentHandFoul"
@@ -740,7 +771,7 @@
         :is-syncing="isBookingSyncing"
         :current-user-id="props.currentUser?.id || 'guest'"
         :is-rotated-90="props.isRotated90"
-        @close="showBookingModal = false"
+        @close="onCloseBookingModal"
         @select-seat="onBookingSelectSeat"
         @next-table="onBookingNextTable"
         @pick-table="onBookingPickTable"
@@ -1607,8 +1638,16 @@ function applyServerBookingState(
     }
   }
 
-  if (carriage.isCompleted) {
+  const submittedCount = carriage.tables?.filter((t) => t.isSubmitted).length || 0;
+  if (carriage.isCompleted || submittedCount >= 10) {
+    carriage.isCompleted = true;
+    carriage.unplayedTableIndices = [];
     currentActiveBookingTable.value = null;
+    fullHand.value = [];
+    frontTier.value = [];
+    midTier.value = [];
+    backTier.value = [];
+    updateLabels();
     if (!showBookingModal.value) {
       bookingModalType.value = 'carriage-overview';
       showBookingModal.value = true;
@@ -1717,8 +1756,12 @@ const isBookingTableSubmitted = computed(() => {
 });
 
 const completedBookingTablesCount = computed(() => {
-  if (!bookingCarriage.value) return 0;
+  if (!bookingCarriage.value?.tables) return 0;
   return bookingCarriage.value.tables.filter((t) => t.isSubmitted).length;
+});
+
+const isBookingCarriageCompleted = computed(() => {
+  return Boolean(bookingCarriage.value?.isCompleted || completedBookingTablesCount.value >= 10);
 });
 
 const isCurrentHandFoul = computed(() => {
@@ -2232,6 +2275,7 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
   const res = submitCurrentTableHand(mode, handTiers);
   bookingCarriage.value = res.carriage;
   bookingSubmittedTable.value = res.submittedTable;
+  currentActiveBookingTable.value = res.submittedTable || currentActiveBookingTable.value;
   syncLocalBookingArchives(mode);
 
   soundFX.playVictory();
@@ -2256,6 +2300,19 @@ async function submitBookingHandInternal(isGraceAutoSubmit = false, useSpecial =
 
 function handleBookingSubmit(useSpecial = false) {
   submitBookingHandInternal(false, useSpecial === true);
+}
+
+function onCloseBookingModal() {
+  showBookingModal.value = false;
+  if (isBookingCarriageCompleted.value) {
+    currentActiveBookingTable.value = null;
+    fullHand.value = [];
+    frontTier.value = [];
+    midTier.value = [];
+    backTier.value = [];
+    updateLabels();
+    nextTick(() => drawBoard());
+  }
 }
 
 function openCarriageOverview() {
@@ -4007,6 +4064,7 @@ function onWsMessage(ev: MessageEvent) {
         midTier.value = [];
         backTier.value = [];
         updateLabels();
+        nextTick(() => drawBoard());
         applyServerBookingState(msg.carriage, msg.archivedCarriages, undefined, undefined, {
           openSelectSeatIfEmpty: true,
           preserveExistingTable: false,

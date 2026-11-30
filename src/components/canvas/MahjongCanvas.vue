@@ -1031,13 +1031,13 @@ function formatKongHistoryRecords(history: any[]): string[] {
     if (entry?.gangType === 'ming' && typeof entry.fromSeat === 'number') {
       const relVictim = absToRelSeat(entry.fromSeat);
       const victimName = relVictim === 0 ? '您' : `【${SEAT_NAMES[relVictim] || '牌友'}】`;
-      if (relGanger === 0) return `您明杠${victimName} (+10分)`;
+      if (relGanger === 0) return `您明杠${victimName} (+10分，${victimName}输10分)`;
       if (relVictim === 0) return `${gangerName}明杠您 (-10分)`;
-      return `${gangerName}明杠${victimName} (10分)`;
+      return `${gangerName}明杠${victimName} (${gangerName}+10分，${victimName}输10分)`;
     }
     const label = entry?.gangType === 'an' ? '暗杠' : '补杠';
-    if (relGanger === 0) return `您${label}各得三家10分 (+30分)`;
-    return `${gangerName}${label}各家输10分 (-10分)`;
+    if (relGanger === 0) return `您${label} (+30分，其他三家各输10分)`;
+    return `${gangerName}${label} (+30分，其他三家各输10分)`;
   });
 }
 
@@ -1536,7 +1536,9 @@ function handleReconnectSync(msg: any) {
         }
       }
       if (Array.isArray(stlObj.winningMelds)) {
-        const normAuthMelds = normalizeServerMelds(stlObj.winningMelds).map((m) => sortHand(m));
+        const normAuthMelds = normalizeServerMelds(stlObj.winningMelds).map((m) =>
+          sortHand(m).map((t) => ({ ...t, hidden: false }))
+        );
         winningBreakdown.value.winningMelds = normAuthMelds;
         if (relWinner === 0) meldedTiles.value = normAuthMelds;
         else oppMelds.value[relWinner - 1] = normAuthMelds;
@@ -2189,7 +2191,7 @@ function triggerMahjongWin(winnerSeat: number, isFourHongzhong = false, payloadD
   const rawMelds = Array.isArray(payloadData?.winningMelds)
     ? normalizeServerMelds(payloadData.winningMelds)
     : normalizeServerMelds(isPlayer ? meldedTiles.value : (oppMelds.value[winnerSeat - 1] || []));
-  const winnerMeldsSorted = rawMelds.map((m) => sortHand(m));
+  const winnerMeldsSorted = rawMelds.map((m) => sortHand(m).map((t) => ({ ...t, hidden: false })));
 
   // 防炸胡本地守卫：非服务端下发的本地胡牌，必须严格满足 3k+2、副露+手牌=14张，且通过胡牌/四红中检测
   if (!payloadData?.fromServerWs) {
@@ -2349,6 +2351,12 @@ function triggerMahjongWin(winnerSeat: number, isFourHongzhong = false, payloadD
   const opponentPayouts = [0, 0, 0];
   const oppNames = ['东席', '北席', '西席'];
 
+  for (const rec of kongRecords.value) {
+    if (!fansList.includes(rec)) {
+      fansList.push(rec);
+    }
+  }
+
   if (isPlayer) {
     for (let i = 0; i < 3; i++) {
       const oppSeat = i + 1;
@@ -2374,11 +2382,6 @@ function triggerMahjongWin(winnerSeat: number, isFourHongzhong = false, payloadD
     }
 
     if (myKongNet > 0) {
-      for (const rec of kongRecords.value) {
-        if (rec.includes('您')) {
-          fansList.push(rec);
-        }
-      }
       const myGrossLoss = payoutPerOpponent;
       if (rewardCoins >= 0) {
         fansList.push(`自摸输${myGrossLoss}分，杠牌进账+${myKongNet}分，净赢+${rewardCoins}分`);
@@ -2514,7 +2517,13 @@ function syncOpponentsFromBoardState(bs: any) {
       const absR = relToAbsSeat(r);
       const normalized = normalizeServerMelds(bs.extraState.mahjongMelds[absR] || []);
       const cur = oppMelds.value[r - 1] || [];
-      const sameLen = cur.length === normalized.length && cur.every((m, idx) => m.length === normalized[idx]?.length);
+      const sameLen =
+        cur.length === normalized.length &&
+        cur.every(
+          (m, idx) =>
+            m.length === normalized[idx]?.length &&
+            m[0]?.gangType === normalized[idx]?.[0]?.gangType
+        );
       if (!sameLen) {
         oppMelds.value[r - 1] = normalized;
         changed = true;
@@ -2844,7 +2853,7 @@ function handleGang() {
       const takeThree = matches.slice(0, 3);
       const idsToRemove = new Set(takeThree.map((c) => c.id));
       myHand.value = myHand.value.filter((c) => !idsToRemove.has(c.id));
-      meldedTiles.value.push([...takeThree, d]);
+      meldedTiles.value.push([...takeThree, d].map((c) => ({ ...c, gangType: 'ming' as const })));
       const dIdx = discards.value.findIndex((c) => c.id === d.id);
       if (dIdx >= 0) {
         discards.value.splice(dIdx, 1);
@@ -2872,7 +2881,7 @@ function handleGang() {
         resolvedGangType = 'an';
         const ids = new Set(tiles.map((c) => c.id));
         myHand.value = myHand.value.filter((c) => !ids.has(c.id));
-        meldedTiles.value.push(tiles);
+        meldedTiles.value.push(tiles.map((c) => ({ ...c, gangType: 'an' as const })));
         foundAnGang = true;
         break;
       }
@@ -2887,7 +2896,10 @@ function handleGang() {
             const addedTile = myHand.value.splice(matchIdx, 1)[0];
             gangTile = addedTile;
             resolvedGangType = 'bu';
-            meld.push(addedTile);
+            meld.push({ ...addedTile, gangType: 'bu' });
+            meld.forEach((c) => {
+              c.gangType = 'bu';
+            });
             break;
           }
         }
@@ -2914,7 +2926,7 @@ function handleGang() {
     playerKongExtra.value[kongedOpponentSeat - 1] += 10;
     seatKongScores.value[0] += 10;
     seatKongScores.value[kongedOpponentSeat] -= 10;
-    kongRecords.value.push(`您明杠【${SEAT_NAMES[kongedOpponentSeat]}】得10分 (${SEAT_NAMES[kongedOpponentSeat]}多输10分)`);
+    kongRecords.value.push(`您明杠【${SEAT_NAMES[kongedOpponentSeat]}】(+10分，${SEAT_NAMES[kongedOpponentSeat]}输10分)`);
   }
   if (isAnOrBuGang) {
     for (let i = 0; i < 3; i++) {
@@ -2922,7 +2934,7 @@ function handleGang() {
       seatKongScores.value[i + 1] -= 10;
     }
     seatKongScores.value[0] += 30;
-    kongRecords.value.push(resolvedGangType === 'an' ? '您暗杠各得三家10分 (+30分，三家各多输10分)' : '您补杠各得三家10分 (+30分，三家各多输10分)');
+    kongRecords.value.push(resolvedGangType === 'an' ? '您暗杠 (+30分，其他三家各输10分)' : '您补杠 (+30分，其他三家各输10分)');
   }
 
   if (isOnlineMultiplayerRoom.value && props.ws && props.ws.readyState === WebSocket.OPEN) {
@@ -3145,7 +3157,7 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
       const takeThree = matches.slice(0, 3);
       const rmIds = new Set(takeThree.map(c => c.id));
       const remainingHand = botHand.filter(c => !rmIds.has(c.id));
-      oppMelds.value[botIdx].push([...takeThree, d]);
+      oppMelds.value[botIdx].push([...takeThree, d].map((c) => ({ ...c, gangType: 'ming' as const })));
       const gDiscardIdx = discards.value.findIndex((c) => c.id === d.id);
       if (gDiscardIdx >= 0) {
         discards.value.splice(gDiscardIdx, 1);
@@ -3158,6 +3170,8 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
         seatKongScores.value[fromSeat] -= 10;
         if (fromSeat === 0) {
           kongRecords.value.push(`【${SEAT_NAMES[seat]}】明杠您 (-10分)`);
+        } else {
+          kongRecords.value.push(`【${SEAT_NAMES[seat]}】明杠【${SEAT_NAMES[fromSeat]}】(${SEAT_NAMES[seat]}+10分，${SEAT_NAMES[fromSeat]}输10分)`);
         }
       }
       soundFX.playMahjongClack();
@@ -3286,12 +3300,12 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
         const tiles = botHand.filter((c) => c.type === selfKong.tile.type && c.value === selfKong.tile.value).slice(0, 4);
         const ids = new Set(tiles.map((c) => c.id));
         const remainingHand = botHand.filter((c) => !ids.has(c.id));
-        oppMelds.value[botIdx].push(tiles);
+        oppMelds.value[botIdx].push(tiles.map((c) => ({ ...c, gangType: 'an' as const })));
         for (let k = 0; k < 4; k++) {
           if (k !== seat) seatKongScores.value[k] -= 10;
         }
         seatKongScores.value[seat] += 30;
-        kongRecords.value.push(`【${SEAT_NAMES[seat]}】暗杠各家输10分`);
+        kongRecords.value.push(`【${SEAT_NAMES[seat]}】暗杠 (+30分，其他三家各输10分)`);
         soundFX.playMahjongClack();
         soundFX.speakAction('gang', { isFemale: botIdx === 1 });
         if (wallPool.length > 0) {
@@ -3307,12 +3321,15 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
         const matchIdx = botHand.findIndex((c) => c.id === selfKong.tile.id || (c.type === selfKong.tile.type && c.value === selfKong.tile.value));
         if (meld && matchIdx >= 0) {
           const addedTile = botHand.splice(matchIdx, 1)[0];
-          meld.push(addedTile);
+          meld.push({ ...addedTile, gangType: 'bu' });
+          meld.forEach((c) => {
+            c.gangType = 'bu';
+          });
           for (let k = 0; k < 4; k++) {
             if (k !== seat) seatKongScores.value[k] -= 10;
           }
           seatKongScores.value[seat] += 30;
-          kongRecords.value.push(`【${SEAT_NAMES[seat]}】补杠各家输10分`);
+          kongRecords.value.push(`【${SEAT_NAMES[seat]}】补杠 (+30分，其他三家各输10分)`);
           soundFX.playMahjongClack();
           soundFX.speakAction('gang', { isFemale: botIdx === 1 });
           if (wallPool.length > 0) {
@@ -3635,17 +3652,22 @@ function handleRemoteGameEvent(evtAbsSeat: number, evt: any) {
         const existingPeng = oppMeldsList.find((m) => m.length === 3 && m[0].type === tile.type && m[0].value === tile.value);
         if (existingPeng) {
           if (serverGangMeld) {
-            existingPeng.splice(0, existingPeng.length, ...serverGangMeld);
+            existingPeng.splice(0, existingPeng.length, ...serverGangMeld.map((t: any) => ({ ...t, gangType: 'bu' as const })));
           } else {
-            existingPeng.push(removedTiles[0] || tile);
+            existingPeng.push({ ...(removedTiles[0] || tile), gangType: 'bu' as const });
+            existingPeng.forEach((c) => {
+              c.gangType = 'bu';
+            });
           }
         } else {
-          oppMelds.value[botIdx].push(serverGangMeld || [tile, tile, tile, tile]);
+          oppMelds.value[botIdx].push((serverGangMeld || [tile, tile, tile, tile]).map((t: any) => ({ ...t, gangType: 'bu' as const })));
         }
       } else if (gType === 'an') {
-        oppMelds.value[botIdx].push(serverGangMeld || (removedTiles.length === 4 ? removedTiles : [tile, tile, tile, tile]));
+        const anTiles = serverGangMeld || (removedTiles.length === 4 ? removedTiles : [tile, tile, tile, tile]);
+        oppMelds.value[botIdx].push(anTiles.map((t: any) => ({ ...t, gangType: 'an' as const })));
       } else {
-        oppMelds.value[botIdx].push(serverGangMeld || (removedTiles.length === 3 ? [...removedTiles, tile] : [tile, tile, tile, tile]));
+        const mingTiles = serverGangMeld || (removedTiles.length === 3 ? [...removedTiles, tile] : [tile, tile, tile, tile]);
+        oppMelds.value[botIdx].push(mingTiles.map((t: any) => ({ ...t, gangType: 'ming' as const })));
         if (discards.value.length > 0 && discards.value[discards.value.length - 1].id === tile.id) {
           discards.value.pop();
         } else {
@@ -3676,10 +3698,10 @@ function handleRemoteGameEvent(evtAbsSeat: number, evt: any) {
       if (fromRelSeat === 0) {
         kongRecords.value.push(`【${SEAT_NAMES[relSeat]}】明杠您 (-10分)`);
       } else {
-        kongRecords.value.push(`【${SEAT_NAMES[relSeat]}】明杠【${SEAT_NAMES[fromRelSeat]}】(+10分)`);
+        kongRecords.value.push(`【${SEAT_NAMES[relSeat]}】明杠【${SEAT_NAMES[fromRelSeat]}】(${SEAT_NAMES[relSeat]}+10分，${SEAT_NAMES[fromRelSeat]}输10分)`);
       }
     } else if (gType !== 'ming') {
-      kongRecords.value.push(`【${SEAT_NAMES[relSeat]}】${gType === 'an' ? '暗杠' : '补杠'}各家输10分 (-10分)`);
+      kongRecords.value.push(`【${SEAT_NAMES[relSeat]}】${gType === 'an' ? '暗杠' : '补杠'} (+30分，其他三家各输10分)`);
     }
 
     if (wallPool.length > 0 || evt.suppTile) {
@@ -3894,15 +3916,9 @@ function onWsMessage(ev: MessageEvent) {
           }
           passedDiscardId.value = null;
           if (bs?.extraState?.mahjongMelds && Array.isArray(bs.extraState.mahjongMelds)) {
-            const normMelds = (raw: any[]): MahjongTile[][] =>
-              Array.isArray(raw)
-                ? raw
-                    .map((m: any) => (Array.isArray(m) ? m : Array.isArray(m?.tiles) ? m.tiles : m?.tile ? Array.from({ length: m.type === 'gang' ? 4 : 3 }, (_, i) => ({ ...m.tile, id: `${m.tile.id}-m-${i}` })) : []))
-                    .filter((arr: MahjongTile[]) => arr.length > 0)
-                : [];
-            meldedTiles.value = normMelds(bs.extraState.mahjongMelds[mySeat.value] || []);
+            meldedTiles.value = normalizeServerMelds(bs.extraState.mahjongMelds[mySeat.value] || []);
             for (let r = 1; r < 4; r++) {
-              oppMelds.value[r - 1] = normMelds(bs.extraState.mahjongMelds[relToAbsSeat(r)] || []);
+              oppMelds.value[r - 1] = normalizeServerMelds(bs.extraState.mahjongMelds[relToAbsSeat(r)] || []);
             }
           }
           if (bs) {

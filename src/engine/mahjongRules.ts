@@ -10,6 +10,8 @@ export interface MahjongTile {
   text: string;
   color?: string;
   isRedDragon?: boolean;
+  hidden?: boolean;
+  gangType?: 'ming' | 'an' | 'bu';
 }
 
 export type MahjongSceneMode = 'hongzhong-6' | 'hongzhong-10' | 'standard-10' | 'standard-6';
@@ -211,11 +213,26 @@ export function normalizeMahjongMelds(rawMelds: any[]): MahjongTile[][] {
   if (!Array.isArray(rawMelds)) return [];
   return rawMelds
     .map((m: any) => {
-      if (Array.isArray(m)) return sortMahjongTiles(m);
-      if (Array.isArray(m?.tiles) && m.tiles.length > 0) return sortMahjongTiles(m.tiles);
+      if (Array.isArray(m)) {
+        return sortMahjongTiles(m).map((t) => ({ ...t, hidden: false }));
+      }
+      const gType: 'ming' | 'an' | 'bu' | undefined =
+        m?.gangType === 'an' || m?.gangType === 'ming' || m?.gangType === 'bu' ? m.gangType : undefined;
+      if (Array.isArray(m?.tiles) && m.tiles.length > 0) {
+        return sortMahjongTiles(m.tiles).map((t: any) => ({
+          ...t,
+          hidden: false,
+          ...(gType && !t?.gangType ? { gangType: gType } : {}),
+        }));
+      }
       if (m && m.tile) {
         const cnt = m.type === 'gang' ? 4 : 3;
-        return Array.from({ length: cnt }, (_, i) => ({ ...m.tile, id: `${m.tile.id || 'm'}-m-${i}` }));
+        return Array.from({ length: cnt }, (_, i) => ({
+          ...m.tile,
+          id: `${m.tile.id || 'm'}-m-${i}`,
+          hidden: false,
+          ...(gType ? { gangType: gType } : {}),
+        }));
       }
       return [];
     })

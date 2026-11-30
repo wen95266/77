@@ -29,6 +29,7 @@ type MahjongTile struct {
 	IsRedDragon bool   `json:"isRedDragon,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
 	DiscardBy   *int   `json:"discardBy,omitempty"`
+	GangType    string `json:"gangType,omitempty"`
 }
 
 type YansanCombo struct {
@@ -631,13 +632,89 @@ func sanitizeBoardStateForSeat(bs *AuthoritativeBoardState, gameType string, rec
 		clone.ShisanshuiSubmissions = masked
 		return &clone
 	}
-	if gameType == "mahjong" && bs.ExtraState != nil && bs.ExtraState.LastDrawnTile != nil {
-		if bs.ExtraState.LastDrawnSeat != nil && *bs.ExtraState.LastDrawnSeat == recipientSeat {
+	if gameType == "mahjong" && bs.ExtraState != nil {
+		needMaskDrawn := bs.ExtraState.LastDrawnTile != nil && (bs.ExtraState.LastDrawnSeat == nil || *bs.ExtraState.LastDrawnSeat != recipientSeat)
+		needMaskMelds := false
+		for s, melds := range bs.ExtraState.MahjongMelds {
+			if s == recipientSeat {
+				continue
+			}
+			for _, m := range melds {
+				if m.GangType == "an" {
+					needMaskMelds = true
+					break
+				}
+			}
+			if needMaskMelds {
+				break
+			}
+		}
+		needMaskHistory := false
+		for _, rec := range bs.ExtraState.KongHistory {
+			if rec.GangType == "an" && rec.Seat != recipientSeat {
+				needMaskHistory = true
+				break
+			}
+		}
+		if !needMaskDrawn && !needMaskMelds && !needMaskHistory {
 			return bs
 		}
 		clone := *bs
 		exCopy := *bs.ExtraState
-		exCopy.LastDrawnTile = maskHiddenMahjongTile(bs.ExtraState.LastDrawnTile)
+		if needMaskDrawn {
+			exCopy.LastDrawnTile = maskHiddenMahjongTile(bs.ExtraState.LastDrawnTile)
+		}
+		if needMaskMelds {
+			maskedMelds := make([][]MahjongMeld, len(bs.ExtraState.MahjongMelds))
+			for s, melds := range bs.ExtraState.MahjongMelds {
+				cpMelds := make([]MahjongMeld, len(melds))
+				for i, m := range melds {
+					if s != recipientSeat && m.GangType == "an" {
+						maskedTile := *maskHiddenMahjongTile(&m.Tile)
+						maskedTile.GangType = "an"
+						cnt := len(m.Tiles)
+						if cnt == 0 {
+							cnt = 4
+						}
+						maskedTiles := make([]MahjongTile, cnt)
+						for j := 0; j < cnt; j++ {
+							var src *MahjongTile
+							if j < len(m.Tiles) {
+								t := m.Tiles[j]
+								src = &t
+							} else {
+								src = &m.Tile
+							}
+							mt := *maskHiddenMahjongTile(src)
+							mt.GangType = "an"
+							maskedTiles[j] = mt
+						}
+						cpMelds[i] = MahjongMeld{
+							Type:     m.Type,
+							Tile:     maskedTile,
+							Tiles:    maskedTiles,
+							Seat:     m.Seat,
+							GangType: "an",
+						}
+					} else {
+						cpMelds[i] = m
+					}
+				}
+				maskedMelds[s] = cpMelds
+			}
+			exCopy.MahjongMelds = maskedMelds
+		}
+		if needMaskHistory {
+			maskedHist := make([]MahjongKongRecord, len(bs.ExtraState.KongHistory))
+			for i, rec := range bs.ExtraState.KongHistory {
+				if rec.GangType == "an" && rec.Seat != recipientSeat {
+					rec.Tile = *maskHiddenMahjongTile(&rec.Tile)
+					rec.Tile.GangType = "an"
+				}
+				maskedHist[i] = rec
+			}
+			exCopy.KongHistory = maskedHist
+		}
 		clone.ExtraState = &exCopy
 		return &clone
 	}

@@ -249,7 +249,7 @@
       <div class="w-full flex flex-col gap-2 mt-3">
         <!-- 未通关车厢：继续挑战下一桌 -->
         <button
-          v-if="remainingCount > 0"
+          v-if="remainingCount > 0 && !isCarriageAllDone"
           type="button"
           :disabled="Boolean(props.isSyncing)"
           @click="$emit('next-table')"
@@ -258,7 +258,7 @@
           <span>⚡ 继续挑战下一桌 (随机分配剩余 {{ remainingCount }} 桌之一)</span>
         </button>
 
-        <!-- 已通关全部10桌：发车进入下一节车厢 -->
+        <!-- 已通关全部10桌：继续下一车厢 -->
         <button
           v-else
           type="button"
@@ -266,7 +266,7 @@
           @click="$emit('advance-carriage')"
           class="w-full py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-amber-600 via-yellow-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-sm sm:text-base shadow-[0_0_25px_rgba(245,158,11,0.6)] border border-yellow-300 active:scale-95 cursor-pointer transition-all flex items-center justify-center gap-2 animate-pulse disabled:opacity-60"
         >
-          <span>🎉 恭喜通关！发车进入第 {{ (props.carriage?.carriageNumber || 1) + 1 }} 节车厢 (开启下一场次)</span>
+          <span>🎉 10/10 已通关！继续下一车厢 (第 {{ (props.carriage?.carriageNumber || 1) + 1 }} 节)</span>
         </button>
 
         <div class="flex items-center gap-2 w-full">
@@ -547,7 +547,7 @@
 
           <!-- 若还有未挑战牌桌且当前无激活桌，快捷随机分配 -->
           <button
-            v-if="remainingCount > 0 && !props.carriage?.currentActiveTableIndex"
+            v-if="remainingCount > 0 && !isCarriageAllDone && !props.carriage?.currentActiveTableIndex"
             type="button"
             :disabled="Boolean(props.isSyncing)"
             @click="$emit('next-table')"
@@ -556,15 +556,15 @@
             <span>🎲 随机抽选下一桌</span>
           </button>
 
-          <!-- 若全桌通关，开启下一节车厢 -->
+          <!-- 若全桌通关，继续下一节车厢 -->
           <button
-            v-if="props.carriage?.isCompleted"
+            v-if="isCarriageAllDone"
             type="button"
             :disabled="Boolean(props.isSyncing)"
             @click="$emit('advance-carriage')"
-            class="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-white font-bold text-xs sm:text-sm shadow-md active:scale-95 cursor-pointer transition-all flex items-center gap-1.5"
+            class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 via-yellow-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs sm:text-sm shadow-lg border border-yellow-300/70 active:scale-95 cursor-pointer transition-all flex items-center gap-1.5 animate-pulse disabled:opacity-45"
           >
-            <span>🚂 发车进入第 {{ (props.carriage?.carriageNumber || 1) + 1 }} 节车厢</span>
+            <span>🚂 继续下一车厢 (第 {{ (props.carriage?.carriageNumber || 1) + 1 }} 节)</span>
           </button>
         </div>
 
@@ -656,14 +656,25 @@
         </div>
       </div>
 
-      <div class="pt-3 border-t border-white/10 mt-2 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          @click="$emit('open-overview')"
-          class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-bold text-xs sm:text-sm cursor-pointer transition-all active:scale-95"
-        >
-          🚂 查看车厢看板
-        </button>
+      <div class="pt-3 border-t border-white/10 mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="$emit('open-overview')"
+            class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-bold text-xs sm:text-sm cursor-pointer transition-all active:scale-95"
+          >
+            🚂 查看车厢看板
+          </button>
+          <button
+            v-if="isCarriageAllDone"
+            type="button"
+            :disabled="Boolean(props.isSyncing)"
+            @click="$emit('advance-carriage')"
+            class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs sm:text-sm cursor-pointer transition-all active:scale-95 disabled:opacity-45"
+          >
+            🚂 继续下一车厢
+          </button>
+        </div>
         <button
           type="button"
           @click="$emit('close')"
@@ -893,13 +904,19 @@ const isFourCarriageLockedByOthers = computed(() => {
 });
 
 const completedTablesCount = computed(() => {
-  if (!props.carriage) return 0;
+  if (!props.carriage?.tables) return 0;
   return props.carriage.tables.filter((t) => t.isSubmitted).length;
+});
+
+const isCarriageAllDone = computed(() => {
+  if (!props.carriage) return false;
+  return Boolean(props.carriage.isCompleted || completedTablesCount.value >= 10);
 });
 
 const remainingCount = computed(() => {
   if (!props.carriage) return 10;
-  return props.carriage.unplayedTableIndices.length;
+  if (isCarriageAllDone.value) return 0;
+  return Math.max(0, 10 - completedTablesCount.value);
 });
 
 function getSeatInfo(seat: string) {
