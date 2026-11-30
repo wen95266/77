@@ -18,6 +18,9 @@ import {
   detectSpecialHand,
   isFoulHand,
   compareTwoPlayers,
+  autoArrangeThirteen,
+  evaluate3CardTier,
+  evaluate5CardTier,
 } from '../src/engine/shisanshuiRules.ts';
 import {
   MahjongTile,
@@ -26,8 +29,18 @@ import {
 } from '../src/engine/mahjongRules.ts';
 import { calculateMahjongSettlement } from '../src/games/mahjong/settlement.ts';
 import {
+  SEATS_4,
+  SEATS_8,
   calculateNext0600Countdown,
   getToday0600CycleInfo,
+  setActiveBookingScope,
+  getCurrentCarriage,
+  submitCurrentTableHand,
+  pickNextRandomTable,
+  advanceToNextCarriage,
+  checkAndAutoSettle0600,
+  getBookingSettlementHistory,
+  toSSSCard,
 } from '../src/engine/shisanshuiBookingTrain.ts';
 import {
   sortMahjongHand,
@@ -977,10 +990,92 @@ function runMahjongTests() {
   assert.doesNotThrow(() => scoreMahjongHand(malformedHand, { hongzhongMode: true, discards: [], meldedTiles: [] }));
 }
 
+function runBookingTrainTests() {
+  console.log('Testing Shisanshui Booking Train auto-seat & 06:00 auto-host settlement...');
+
+  // Shim localStorage in Node environment
+  const memStore = new Map<string, string>();
+  if (typeof (globalThis as any).localStorage === 'undefined') {
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (memStore.has(k) ? memStore.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        memStore.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        memStore.delete(k);
+      },
+      clear: () => {
+        memStore.clear();
+      },
+    };
+  }
+
+  setActiveBookingScope(`test_booking_${Date.now()}`, false);
+
+  // 1. Entering a fresh carriage auto-assigns a valid seat and initial active table (1..10)
+  const car4 = getCurrentCarriage('four-booking');
+  assert(car4.selectedSeat !== null && (SEATS_4 as readonly string[]).includes(car4.selectedSeat), 'four-booking must auto-assign a valid 4P seat');
+  assert(
+    typeof car4.currentActiveTableIndex === 'number' && car4.currentActiveTableIndex >= 1 && car4.currentActiveTableIndex <= 10,
+    'four-booking must auto-pick an initial active table (1..10)'
+  );
+  assert.equal(car4.tables.length, 10);
+  assert.equal(car4.isCompleted, false);
+
+  const car8 = advanceToNextCarriage('eight-booking');
+  assert(car8.selectedSeat !== null && (SEATS_8 as readonly string[]).includes(car8.selectedSeat), 'eight-booking advanceToNextCarriage must auto-assign a valid 8P seat');
+  assert(
+    typeof car8.currentActiveTableIndex === 'number' && car8.currentActiveTableIndex >= 1 && car8.currentActiveTableIndex <= 10,
+    'eight-booking must auto-pick an initial active table (1..10)'
+  );
+
+  // 2. Submit 2 tables manually, then trigger 06:00 settlement with forceAutoHost=true
+  for (let round = 0; round < 2; round++) {
+    const curCar = getCurrentCarriage('four-booking');
+    const activeIdx = curCar.currentActiveTableIndex!;
+    const activeTbl = curCar.tables.find((t) => t.tableIndex === activeIdx)!;
+    const rawCards = activeTbl.seatCards[curCar.selectedSeat!] || [];
+    assert.equal(rawCards.length, 13);
+
+    const cardMap = new Map(rawCards.map((c) => [c.id, c]));
+    const lay = autoArrangeThirteen(rawCards.map(toSSSCard), 'optimal');
+    const mapBack = (arr: any[]) => arr.map((sc) => cardMap.get(sc.id)!);
+
+    const subRes = submitCurrentTableHand('four-booking', {
+      front: mapBack(lay.head),
+      mid: mapBack(lay.mid),
+      back: mapBack(lay.tail),
+      frontLabel: evaluate3CardTier(lay.head).name,
+      midLabel: evaluate5CardTier(lay.mid).name,
+      backLabel: evaluate5CardTier(lay.tail).name,
+      specialHand: lay.specialHand || null,
+    });
+    assert.equal(subRes.isCarriageCompleted, false);
+    assert.equal(subRes.remainingTablesCount, 9 - round);
+
+    const nextPick = pickNextRandomTable('four-booking');
+    assert(nextPick.activeTable !== null, 'Next unsubmitted round must be immediately pickable');
+  }
+
+  // Trigger 06:00 settlement cutoff with remaining 8 rounds unsubmitted -> must auto-host all 10 and settle
+  const settlementRecord = checkAndAutoSettle0600('four-booking', true);
+  assert(settlementRecord !== null, 'checkAndAutoSettle0600(four-booking, true) must return settlement record');
+  assert.equal(settlementRecord.settledTablesCount, 10, 'All 10 rounds must be settled after 06:00 auto-hosting');
+
+  const settledCar4 = getCurrentCarriage('four-booking');
+  assert.equal(settledCar4.isCompleted, true, 'Carriage must be marked completed after 06:00 auto-hosting');
+  assert.equal(settledCar4.unplayedTableIndices.length, 0);
+  assert.equal(settledCar4.tables.every((t) => t.isSubmitted && t.playerHand), true, 'All 10 tables must be submitted');
+
+  const history = getBookingSettlementHistory();
+  assert(history.length >= 1 && history[0].settledTablesCount === 10, 'Settlement history must record the 10-round auto-hosted carriage');
+}
+
 async function runAll() {
   runYansanTests();
   runShisanshuiTests();
   runMahjongTests();
+  runBookingTrainTests();
   console.log('✅ All frontend rule engine regression tests passed (Yansan, Shisanshui, Booking, Mahjong).');
 }
 

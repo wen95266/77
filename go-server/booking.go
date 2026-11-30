@@ -765,6 +765,123 @@ func getLatest0600CycleCutoff(now time.Time) (cycleKey string, cutoffMs int64, d
 	return cutoff.Format("2006-01-02") + "_0600", cutoff.UnixMilli(), cutoff.Format("2006-01-02")
 }
 
+func autoAssignBookingSeatLocked(
+	bm *BookingManager,
+	st *ServerBookingStore,
+	sceneMode, userID, playerName, avatar, reqCid string,
+	reqNum int,
+	createFresh bool,
+) (*ServerMultiBookingCarriage, string) {
+	car := getOrAssignCarriageForUser(st, sceneMode, userID, reqCid, reqNum, createFresh)
+	if car == nil || userID == "" {
+		return car, ""
+	}
+	if playerName == "" {
+		playerName = "茶客"
+	}
+	if avatar == "" {
+		avatar = "👑"
+	}
+
+	if prog := car.PlayerProgress[userID]; prog != nil && prog.SelectedSeat != "" {
+		submittedCount := 0
+		unplayed := make([]int, 0, len(car.Tables))
+		for _, tbl := range car.Tables {
+			if sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]; ok && sub.PlayerID == userID {
+				submittedCount++
+			} else {
+				unplayed = append(unplayed, tbl.TableIndex)
+			}
+		}
+		if len(unplayed) == 0 {
+			prog.IsCompleted = true
+			prog.UnplayedTableIndices = []int{}
+			prog.CurrentActiveTableIndex = nil
+		} else {
+			prog.UnplayedTableIndices = unplayed
+			validActive := false
+			if prog.CurrentActiveTableIndex != nil {
+				for _, idx := range unplayed {
+					if idx == *prog.CurrentActiveTableIndex {
+						validActive = true
+						break
+					}
+				}
+			}
+			if !validActive {
+				chosen := unplayed[rand.Intn(len(unplayed))]
+				prog.CurrentActiveTableIndex = &chosen
+			}
+		}
+		if occ := car.SeatOccupants[prog.SelectedSeat]; occ == nil || occ.PlayerID == "" {
+			car.SeatOccupants[prog.SelectedSeat] = &BookingSeatOccupant{
+				Seat:           prog.SelectedSeat,
+				PlayerID:       userID,
+				PlayerName:     playerName,
+				Avatar:         avatar,
+				SelectedAt:     nowMs(),
+				SubmittedCount: submittedCount,
+			}
+		}
+		return car, ""
+	}
+
+	minCoins := getSceneRequiredCoins("shisanshui", sceneMode)
+	var coinErr string
+	bm.storage.WithDBRead(func(db *DatabaseSchema) {
+		if prof := db.Profiles[userID]; prof != nil && prof.Coins < minCoins {
+			coinErr = "您的可用积分不足（当前 " + itoa(prof.Coins) + " 分，需至少 " + itoa(minCoins) + " 分方可入座预约专列）"
+		}
+	})
+	if coinErr != "" {
+		return car, coinErr
+	}
+
+	seats := getBookingSeats(sceneMode)
+	if len(car.SeatOccupants) >= len(seats) || (sceneMode != "eight-booking" && isBookingCarriageStarted(car)) {
+		car = getOrAssignCarriageForUser(st, sceneMode, userID, "", car.CarriageNumber, true)
+	}
+
+	freeSeats := make([]string, 0, len(seats))
+	for _, s := range seats {
+		if occ, taken := car.SeatOccupants[s]; !taken || occ == nil || occ.PlayerID == "" || occ.PlayerID == userID {
+			freeSeats = append(freeSeats, s)
+		}
+	}
+	if len(freeSeats) == 0 {
+		car = getOrAssignCarriageForUser(st, sceneMode, userID, "", car.CarriageNumber, true)
+		freeSeats = append(freeSeats, seats...)
+	}
+
+	seat := freeSeats[rand.Intn(len(freeSeats))]
+	unplayed := make([]int, 0, len(car.Tables))
+	for _, tbl := range car.Tables {
+		unplayed = append(unplayed, tbl.TableIndex)
+	}
+	if len(unplayed) == 0 {
+		unplayed = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	}
+	firstTbl := unplayed[rand.Intn(len(unplayed))]
+
+	car.PlayerProgress[userID] = &ServerPlayerCarriageProgress{
+		PlayerID:                userID,
+		PlayerName:              playerName,
+		Avatar:                  avatar,
+		SelectedSeat:            seat,
+		UnplayedTableIndices:    unplayed,
+		CurrentActiveTableIndex: &firstTbl,
+	}
+	car.SeatOccupants[seat] = &BookingSeatOccupant{
+		Seat:           seat,
+		PlayerID:       userID,
+		PlayerName:     playerName,
+		Avatar:         avatar,
+		SelectedAt:     nowMs(),
+		SubmittedCount: 0,
+	}
+	return car, ""
+}
+
 func run0600SweepLocked(bm *BookingManager, st *ServerBookingStore, onlyUserID string, forceIncludeGraceUserID string) []BookingSettledNotification {
 	now := time.Now().In(shanghaiZone)
 	nowMillis := now.UnixMilli()
@@ -788,6 +905,90 @@ func run0600SweepLocked(bm *BookingManager, st *ServerBookingStore, onlyUserID s
 			if onlyUserID != "" && uid != onlyUserID {
 				continue
 			}
+
+			occ := car.SeatOccupants[prog.SelectedSeat]
+			joinedBeforeCutoff := occ != nil && occ.PlayerID == uid && occ.SelectedAt > 0 && occ.SelectedAt < cutoffMs
+			hasSubBeforeCutoff := false
+			hasGraceSubForCycle := false
+			hasUnsubmitted := false
+			for _, tbl := range car.Tables {
+				sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]
+				if !ok || sub.PlayerID != uid {
+					hasUnsubmitted = true
+					continue
+				}
+				if sub.SettledCycleKey == "" {
+					if sub.SubmittedAt < cutoffMs {
+						hasSubBeforeCutoff = true
+					}
+					if sub.GraceFor0600Cycle == cycleKey {
+						hasGraceSubForCycle = true
+					}
+				}
+			}
+
+			shouldAutoHost := hasUnsubmitted &&
+				prog.SettledCycleKey != cycleKey &&
+				(joinedBeforeCutoff || hasSubBeforeCutoff || hasGraceSubForCycle) &&
+				((nowMillis-cutoffMs >= bookingGraceWindowMs) || (forceIncludeGraceUserID != "" && uid == forceIncludeGraceUserID))
+
+			if shouldAutoHost {
+				pName := prog.PlayerName
+				if pName == "" && occ != nil && occ.PlayerName != "" {
+					pName = occ.PlayerName
+				}
+				if pName == "" {
+					pName = "茶客"
+				}
+				av := prog.Avatar
+				if av == "" && occ != nil && occ.Avatar != "" {
+					av = occ.Avatar
+				}
+				if av == "" {
+					av = "👑"
+				}
+				for _, tbl := range car.Tables {
+					if sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]; ok && sub.PlayerID == uid {
+						continue
+					}
+					dealt := tbl.SeatCards[prog.SelectedSeat]
+					if len(dealt) != 13 {
+						continue
+					}
+					lay := autoArrangeThirteen(dealt)
+					hEval := evaluate3CardTier(lay.Head)
+					mEval := evaluate5CardTier(lay.Mid)
+					tEval := evaluate5CardTier(lay.Tail)
+					hand := BookingSubmittedHand{
+						Front:       lay.Head,
+						Mid:         lay.Mid,
+						Back:        lay.Tail,
+						FrontLabel:  hEval.Name,
+						MidLabel:    mEval.Name,
+						BackLabel:   tEval.Name,
+						SpecialHand: lay.SpecialHand,
+					}
+					tbl.SeatSubmissions[prog.SelectedSeat] = ServerTableSeatSubmission{
+						PlayerID:          uid,
+						PlayerName:        pName,
+						Avatar:            av,
+						PlayerSeat:        prog.SelectedSeat,
+						PlayerHand:        hand,
+						SubmittedAt:       nowMillis,
+						GraceFor0600Cycle: cycleKey,
+					}
+				}
+				prog.UnplayedTableIndices = []int{}
+				prog.CurrentActiveTableIndex = nil
+				prog.IsCompleted = true
+				if prog.CompletedAt == 0 {
+					prog.CompletedAt = nowMillis
+				}
+				if occ != nil {
+					occ.SubmittedCount = len(car.Tables)
+				}
+			}
+
 			var eligible []*ServerMultiBookingTable
 			for _, tbl := range car.Tables {
 				sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]
@@ -1021,17 +1222,21 @@ func (bm *BookingManager) GetState(sceneMode, userID, playerName, avatar, reqCid
 	sceneMode = normalizeBookingSceneMode(sceneMode)
 	st := bm.loadStoreLocked()
 	notifs := run0600SweepLocked(bm, st, userID, "")
-	car := getOrAssignCarriageForUser(st, sceneMode, userID, reqCid, reqNum, false)
+	car, assignErr := autoAssignBookingSeatLocked(bm, st, sceneMode, userID, playerName, avatar, reqCid, reqNum, false)
 	bm.saveStoreLocked(st)
 
 	proj := projectCarriageForUser(car, userID, false)
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"carriage":             proj,
 		"archivedCarriages":    buildArchivedCarriages(st, sceneMode, userID, car.CarriageID),
 		"settlementHistory":    st.UserSettlementHistory[userID],
 		"unreadSettlements":    st.UserUnreadSettlements[userID],
 		"settledNotifications": notifs,
 	}
+	if assignErr != "" {
+		out["error"] = assignErr
+	}
+	return out
 }
 
 func (bm *BookingManager) SelectSeat(sceneMode, userID, playerName, avatar, seat, reqCid string, reqNum int) map[string]interface{} {
@@ -1163,10 +1368,13 @@ func (bm *BookingManager) PickTable(sceneMode, userID, reqCid string, reqNum, sp
 	defer bm.mu.Unlock()
 	sceneMode = normalizeBookingSceneMode(sceneMode)
 	st := bm.loadStoreLocked()
-	car := getOrAssignCarriageForUser(st, sceneMode, userID, reqCid, reqNum, false)
+	car, assignErr := autoAssignBookingSeatLocked(bm, st, sceneMode, userID, "茶客", "👑", reqCid, reqNum, false)
+	if assignErr != "" {
+		return map[string]interface{}{"ok": false, "error": assignErr}
+	}
 	prog := car.PlayerProgress[userID]
 	if prog == nil || prog.SelectedSeat == "" {
-		return map[string]interface{}{"ok": false, "error": "请先在本节车厢选定入座方位"}
+		return map[string]interface{}{"ok": false, "error": "系统分配车厢席位失败，请重试"}
 	}
 	if len(prog.UnplayedTableIndices) == 0 {
 		prog.IsCompleted = true
@@ -1221,14 +1429,17 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 	defer bm.mu.Unlock()
 	sceneMode = normalizeBookingSceneMode(sceneMode)
 	st := bm.loadStoreLocked()
-	car := getOrAssignCarriageForUser(st, sceneMode, userID, reqCid, reqNum, false)
+	car, assignErr := autoAssignBookingSeatLocked(bm, st, sceneMode, userID, playerName, avatar, reqCid, reqNum, false)
+	if assignErr != "" {
+		return map[string]interface{}{"ok": false, "error": assignErr}
+	}
 	prog := car.PlayerProgress[userID]
 	if prog == nil || prog.SelectedSeat == "" {
-		return map[string]interface{}{"ok": false, "error": "请先选择车厢方位后再提交手牌"}
+		return map[string]interface{}{"ok": false, "error": "系统分配车厢席位失败，请重试"}
 	}
 	seat := prog.SelectedSeat
 	if playerSeat != "" && playerSeat != seat {
-		return map[string]interface{}{"ok": false, "error": "提交方位与已选方位不一致"}
+		seat = prog.SelectedSeat
 	}
 	if tableIndex <= 0 && prog.CurrentActiveTableIndex != nil {
 		tableIndex = *prog.CurrentActiveTableIndex
@@ -1304,7 +1515,11 @@ func (bm *BookingManager) SubmitHand(sceneMode, userID, playerName, avatar, reqC
 		occ.SubmittedCount = len(car.Tables) - len(nextUnplayed)
 	}
 
-	notifs := run0600SweepLocked(bm, st, userID, "")
+	forceGraceUID := ""
+	if isGrace {
+		forceGraceUID = userID
+	}
+	notifs := run0600SweepLocked(bm, st, userID, forceGraceUID)
 	bm.saveStoreLocked(st)
 
 	proj := projectCarriageForUser(car, userID, false)
@@ -1382,10 +1597,11 @@ func (bm *BookingManager) AdvanceCarriage(sceneMode, userID, playerName, avatar 
 			car = getOrAssignCarriageForUser(st, sceneMode, userID, "", targetNum, true)
 		}
 	}
+	if car != nil {
+		car, _ = autoAssignBookingSeatLocked(bm, st, sceneMode, userID, playerName, avatar, car.CarriageID, car.CarriageNumber, false)
+	}
 	bm.saveStoreLocked(st)
 
-	_ = playerName
-	_ = avatar
 	return map[string]interface{}{
 		"ok":                true,
 		"carriage":          projectCarriageForUser(car, userID, false),

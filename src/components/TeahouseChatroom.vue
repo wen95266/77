@@ -1007,8 +1007,8 @@ const ALL_SCENE_DEFINITIONS: SceneOverviewItem[] = [
   // 水镜十三水 (四种分场)
   { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'four-realtime', name: '十三水 · 四人实时场', max: 4, desc: '准入100分 · 经典实时' },
   { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'eight-realtime', name: '十三水 · 八人实时场', max: 8, desc: '准入500分 · 八门混战' },
-  { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'four-booking', name: '十三水 · 四人预约场', max: 4, desc: '准入100分 · 10桌预发' },
-  { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'eight-booking', name: '十三水 · 八人预约场', max: 8, desc: '准入500分 · 双副牌' },
+  { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'four-booking', name: '十三水 · 四人预约场', max: 4, desc: '准入100分 · 10局盲抽06:00结算' },
+  { gameType: 'shisanshui', gameName: '水镜十三水', mode: 'eight-booking', name: '十三水 · 八人预约场', max: 8, desc: '准入500分 · 双副牌10局盲抽结算' },
 
   // 国标经典麻将 (四种分场)
   { gameType: 'mahjong', gameName: '国标麻将', mode: 'hongzhong-6', name: '红中场六个码', max: 4, desc: '准入100分 · 红中赖子' },

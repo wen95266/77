@@ -79,7 +79,7 @@
           </button>
         </div>
 
-        <!-- 中间：仅对已加入十三张预约场的玩家显示：已加入的预约场与 06:00 结算倒计时 -->
+        <!-- 中间：仅对已加入十三张预约场的玩家显示已加入的预约场快捷入口（不泄露席位与桌号） -->
         <div
           v-if="userProfile.isLoggedIn && joinedBookingRooms.length > 0"
           class="flex-1 min-w-0 flex items-center justify-center px-1"
@@ -92,7 +92,7 @@
                 type="button"
                 @click="enterBookingFromLobbyHeader(room.sceneMode)"
                 class="px-1.5 sm:px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 font-bold text-[10.5px] sm:text-[11px] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95"
-                :title="`点击进入已加入的【${room.sceneName}】第${room.carriageNumber}车厢（${room.selectedSeat}位 · 已封${room.submittedCount}/${room.totalTables}桌）`"
+                :title="`点击进入已加入的【${room.sceneName}】第${room.carriageNumber}车厢（已封${room.submittedCount}/${room.totalTables}局）`"
               >
                 <span>🚂</span>
                 <span>{{ room.sceneMode === 'four-booking' ? '四人预约' : '八人预约' }}</span>
@@ -103,15 +103,6 @@
                   {{ room.carriageNumber }}厢·{{ room.submittedCount }}/{{ room.totalTables }}
                 </span>
               </button>
-            </div>
-            <span class="text-amber-500/40 shrink-0">|</span>
-            <div
-              class="flex items-center gap-1 text-[10.5px] sm:text-[11px] font-mono text-amber-300 font-bold whitespace-nowrap shrink-0 tabular-nums"
-              title="预约场每日清晨 06:00 统一比水结算倒计时"
-            >
-              <span>⏱️</span>
-              <span class="text-amber-100/90 font-serif font-normal">06:00结算</span>
-              <span>{{ lobbyBookingCountdownText }}</span>
             </div>
           </div>
         </div>
@@ -322,7 +313,7 @@
               {{ currentSceneDisplayName || activeModuleInfo?.name }}
             </span>
             <button
-              v-if="isPracticeMode"
+              v-if="isPracticeMode && !isArenaBookingScene"
               type="button"
               @click="returnToLobby(true)"
               class="px-2 py-0.5 rounded-lg bg-gradient-to-r from-red-950/90 via-[#3B0D0B]/90 to-amber-950/90 hover:from-red-900 hover:to-rose-800 border border-red-500/80 text-red-100 text-[10px] sm:text-xs font-serif font-bold flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer transition-all whitespace-nowrap shrink-0 group"
@@ -780,7 +771,6 @@ import InsufficientCoinsModal from './components/InsufficientCoinsModal.vue';
 import ServerConfigModal from './components/ServerConfigModal.vue';
 import { useOnlineStatus } from './composables/usePWAInstall';
 import { getRemoteServerUrl, getWebSocketUrl, resolveApiUrl, setAuthToken, apiFetch } from './utils/networkConfig';
-import { calculateNext0600Countdown } from './engine/shisanshuiBookingTrain';
 
 // 3 Canvas Games
 import YansanCanvas from './components/canvas/YansanCanvas.vue';
@@ -834,7 +824,7 @@ interface JoinedBookingRoomSummary {
   carriageId?: string;
   carriageNumber: number;
   groupIndex?: number;
-  selectedSeat: string;
+  selectedSeat?: string;
   submittedCount: number;
   totalTables: number;
   isCompleted: boolean;
@@ -842,14 +832,6 @@ interface JoinedBookingRoomSummary {
 }
 
 const joinedBookingRooms = ref<JoinedBookingRoomSummary[]>([]);
-const lobbyBookingCountdownText = ref('');
-let lobbyBookingServerOffsetMs = 0;
-let lobbyBookingCountdownTimer: any = null;
-
-function updateLobbyBookingCountdown() {
-  const calibrated = new Date(Date.now() + lobbyBookingServerOffsetMs);
-  lobbyBookingCountdownText.value = calculateNext0600Countdown(calibrated).countdownText;
-}
 
 async function fetchMyBookingStatus() {
   if (!userProfile.isLoggedIn || !userProfile.id) {
@@ -861,13 +843,7 @@ async function fetchMyBookingStatus() {
     if (!res.ok) return;
     const data = await res.json().catch(() => null);
     if (data && data.success) {
-      if (typeof data.serverTs === 'number' && data.serverTs > 0) {
-        lobbyBookingServerOffsetMs = data.serverTs - Date.now();
-      }
       joinedBookingRooms.value = Array.isArray(data.joinedRooms) ? data.joinedRooms : [];
-      if (joinedBookingRooms.value.length > 0) {
-        updateLobbyBookingCountdown();
-      }
     }
   } catch {}
 }
@@ -947,14 +923,7 @@ onMounted(() => {
   // Immediately query real connected player presence and teahouse players roster
   fetchRealPresence();
   fetchTeahousePlayers();
-  updateLobbyBookingCountdown();
   fetchMyBookingStatus();
-
-  lobbyBookingCountdownTimer = window.setInterval(() => {
-    if (currentView.value === 'lobby' && joinedBookingRooms.value.length > 0) {
-      updateLobbyBookingCountdown();
-    }
-  }, 1000);
 
   // Periodically refresh presence only when WebSocket is disconnected (WS pushes real-time updates)
   presenceInterval = window.setInterval(() => {
@@ -975,7 +944,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (svgTimer) clearInterval(svgTimer);
   if (presenceInterval) clearInterval(presenceInterval);
-  if (lobbyBookingCountdownTimer) clearInterval(lobbyBookingCountdownTimer);
   if (recordingInterval) clearInterval(recordingInterval);
   if (voiceStream) {
     try {
@@ -2902,13 +2870,7 @@ function connectWs(forceReconnect = false) {
           fetchMyBookingStatus();
         }
       } else if (msg.type === 'booking_my_status') {
-        if (typeof msg.serverTs === 'number' && msg.serverTs > 0) {
-          lobbyBookingServerOffsetMs = msg.serverTs - Date.now();
-        }
         joinedBookingRooms.value = Array.isArray(msg.joinedRooms) ? msg.joinedRooms : [];
-        if (joinedBookingRooms.value.length > 0) {
-          updateLobbyBookingCountdown();
-        }
       } else if (msg.type === 'all_users_coins_updated') {
         fetchFreshProfile();
         soundFX.playCoinShower();

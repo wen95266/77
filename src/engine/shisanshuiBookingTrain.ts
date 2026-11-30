@@ -120,6 +120,7 @@ export interface BookingCarriageState {
   unplayedTableIndices: number[]; // remaining tables to play (1..10)
   currentActiveTableIndex: number | null; // currently selected table
   isCompleted: boolean; // all 10 tables submitted
+  joinedAt?: number;
   completedAt?: number;
   seatOccupants?: Record<string, BookingSeatOccupant>;
   settledCycleKey?: string;
@@ -255,20 +256,70 @@ function createTableState(tableIndex: number, sceneMode: 'four-booking' | 'eight
   };
 }
 
+function pickRandomSeat(sceneMode: 'four-booking' | 'eight-booking'): BookingSeat {
+  const seats = sceneMode === 'eight-booking' ? SEATS_8 : SEATS_4;
+  return seats[Math.floor(Math.random() * seats.length)];
+}
+
+export function ensureCarriageAutoSeat(
+  carriage: BookingCarriageState,
+  sceneMode: 'four-booking' | 'eight-booking'
+): boolean {
+  let changed = false;
+  if (!carriage.selectedSeat) {
+    carriage.selectedSeat = pickRandomSeat(sceneMode);
+    changed = true;
+  }
+  if (!carriage.joinedAt) {
+    carriage.joinedAt = Date.now();
+    changed = true;
+  }
+  const submittedSet = new Set(
+    (carriage.tables || []).filter((t) => t.isSubmitted).map((t) => t.tableIndex)
+  );
+  const cleanUnplayed = (carriage.unplayedTableIndices || []).filter((idx) => !submittedSet.has(idx));
+  if (cleanUnplayed.length !== (carriage.unplayedTableIndices || []).length) {
+    carriage.unplayedTableIndices = cleanUnplayed;
+    changed = true;
+  }
+  if (cleanUnplayed.length === 0) {
+    if (!carriage.isCompleted) {
+      carriage.isCompleted = true;
+      changed = true;
+    }
+    if (carriage.currentActiveTableIndex !== null) {
+      carriage.currentActiveTableIndex = null;
+      changed = true;
+    }
+  } else if (
+    !carriage.currentActiveTableIndex ||
+    !cleanUnplayed.includes(carriage.currentActiveTableIndex)
+  ) {
+    carriage.currentActiveTableIndex =
+      cleanUnplayed[Math.floor(Math.random() * cleanUnplayed.length)];
+    changed = true;
+  }
+  return changed;
+}
+
 export function createCarriage(carriageNumber: number, sceneMode: 'four-booking' | 'eight-booking'): BookingCarriageState {
   const tables: BookingTableState[] = [];
   for (let i = 1; i <= 10; i++) {
     tables.push(createTableState(i, sceneMode, carriageNumber));
   }
-  return {
+  const carriage: BookingCarriageState = {
     carriageNumber,
     sceneMode,
-    selectedSeat: null,
+    selectedSeat: pickRandomSeat(sceneMode),
     tables,
     unplayedTableIndices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     currentActiveTableIndex: null,
     isCompleted: false,
+    joinedAt: Date.now(),
   };
+  carriage.currentActiveTableIndex =
+    carriage.unplayedTableIndices[Math.floor(Math.random() * carriage.unplayedTableIndices.length)];
+  return carriage;
 }
 
 export function getToday0600CycleInfo(nowDate = new Date()): {
@@ -336,9 +387,15 @@ export function getCurrentCarriage(sceneMode: 'four-booking' | 'eight-booking'):
   const storage = loadTrainStorage();
   const modeData = storage[sceneMode];
   let carriage = modeData.carriages[modeData.currentCarriageNumber];
+  let dirty = false;
   if (!carriage) {
     carriage = createCarriage(modeData.currentCarriageNumber, sceneMode);
     modeData.carriages[modeData.currentCarriageNumber] = carriage;
+    dirty = true;
+  } else if (ensureCarriageAutoSeat(carriage, sceneMode)) {
+    dirty = true;
+  }
+  if (dirty) {
     saveTrainStorage(storage);
   }
   return carriage;
@@ -383,7 +440,7 @@ export function pickNextRandomTable(
   const carriage = modeData.carriages[modeData.currentCarriageNumber];
 
   if (!carriage.selectedSeat) {
-    return { carriage, activeTable: null };
+    ensureCarriageAutoSeat(carriage, sceneMode);
   }
 
   if (carriage.unplayedTableIndices.length === 0) {
@@ -473,6 +530,7 @@ export function advanceToNextCarriage(
   modeData.currentCarriageNumber = nextCarriageNum;
 
   const newCarriage = createCarriage(nextCarriageNum, sceneMode);
+  ensureCarriageAutoSeat(newCarriage, sceneMode);
   modeData.carriages[nextCarriageNum] = newCarriage;
 
   saveTrainStorage(storage);
@@ -688,6 +746,7 @@ export function settleCarriageTables(
   };
 
   if (!isSimulation && settledCount > 0) {
+    carriage.settledCycleKey = effectiveCycleKey;
     storage.settlementHistory.unshift(record);
     if (storage.settlementHistory.length > 50) {
       storage.settlementHistory = storage.settlementHistory.slice(0, 50);
@@ -716,11 +775,66 @@ export function getBookingSettlementHistory(): BookingSettlementRecord[] {
   return storage.settlementHistory || [];
 }
 
+function autoHostCarriageRemainingTables(
+  carriage: BookingCarriageState,
+  cycleKey: string,
+  nowTs = Date.now()
+): boolean {
+  const seat = carriage.selectedSeat || pickRandomSeat(carriage.sceneMode);
+  carriage.selectedSeat = seat;
+  let changed = false;
+
+  for (const tbl of carriage.tables || []) {
+    if (tbl.isSubmitted && tbl.playerHand) continue;
+    const rawCards = tbl.seatCards?.[seat] || [];
+    if (rawCards.length !== 13) continue;
+    const cardMap = new Map(rawCards.map((c) => [c.id, c]));
+    const lay = autoArrangeThirteen(rawCards.map(toSSSCard), 'optimal');
+    const mapBack = (arr: SSSCard[]): Card[] =>
+      arr.map((sc) => cardMap.get(sc.id) || {
+        id: sc.id,
+        rank: sc.rank,
+        suit: sc.suit as Card['suit'],
+        label: sc.label,
+        isRed: sc.isRed,
+      });
+    const front = mapBack(lay.head);
+    const mid = mapBack(lay.mid);
+    const back = mapBack(lay.tail);
+
+    tbl.isSubmitted = true;
+    tbl.submittedAt = nowTs;
+    tbl.playerSeat = seat;
+    tbl.graceFor0600Cycle = cycleKey;
+    tbl.playerHand = {
+      front,
+      mid,
+      back,
+      frontLabel: evaluate3CardTier(lay.head).name,
+      midLabel: evaluate5CardTier(lay.mid).name,
+      backLabel: evaluate5CardTier(lay.tail).name,
+      specialHand: lay.specialHand || null,
+    } as SubmittedHandTiers;
+    changed = true;
+  }
+
+  if (carriage.unplayedTableIndices.length > 0 || !carriage.isCompleted || carriage.currentActiveTableIndex !== null) {
+    carriage.unplayedTableIndices = [];
+    carriage.currentActiveTableIndex = null;
+    carriage.isCompleted = true;
+    carriage.completedAt = carriage.completedAt || nowTs;
+    changed = true;
+  }
+
+  return changed;
+}
+
 /**
- * 自动检查并触发每日 06:00 比水结算（遍历所有未结算车厢，绝不漏单）
+ * 自动检查并触发每日 06:00 比水结算（遍历所有未结算车厢，未提交满10局则由托管自动补齐并结算）
  */
 export function checkAndAutoSettle0600(
-  sceneMode: 'four-booking' | 'eight-booking'
+  sceneMode: 'four-booking' | 'eight-booking',
+  forceAutoHost = false
 ): BookingSettlementRecord | null {
   const storage = loadTrainStorage();
   const modeData = storage[sceneMode];
@@ -728,7 +842,7 @@ export function checkAndAutoSettle0600(
 
   const { latestCutoffTs, latestCycleKey } = getToday0600CycleInfo();
   const nowTs = Date.now();
-  if (nowTs < latestCutoffTs) return null;
+  if (!forceAutoHost && nowTs < latestCutoffTs) return null;
 
   const sortedCarriages = Object.values(modeData.carriages).sort(
     (a, b) => a.carriageNumber - b.carriageNumber
@@ -736,14 +850,26 @@ export function checkAndAutoSettle0600(
 
   let latestRecord: BookingSettlementRecord | null = null;
   for (const carriage of sortedCarriages) {
-    const dueTables = (carriage.tables || []).filter(
+    const submittedList = (carriage.tables || []).filter((t) => t.isSubmitted && t.playerHand);
+    const hasDueSubmission = submittedList.some(
       (t) =>
-        t.isSubmitted &&
-        t.playerHand &&
         !t.settledCycleKey &&
         ((t.submittedAt || 0) < latestCutoffTs || t.graceFor0600Cycle === latestCycleKey)
     );
-    if (dueTables.length > 0) {
+    const joinedBeforeCutoff =
+      typeof carriage.joinedAt === 'number' &&
+      carriage.joinedAt > 0 &&
+      carriage.joinedAt < latestCutoffTs &&
+      !carriage.settledCycleKey;
+    const isForceEligible =
+      forceAutoHost &&
+      !carriage.settledCycleKey &&
+      carriage.carriageNumber === modeData.currentCarriageNumber;
+
+    if (hasDueSubmission || joinedBeforeCutoff || isForceEligible) {
+      if (autoHostCarriageRemainingTables(carriage, latestCycleKey, nowTs)) {
+        saveTrainStorage(storage);
+      }
       latestRecord = settleCarriageTables(sceneMode, carriage.carriageNumber, false, latestCycleKey);
     }
   }

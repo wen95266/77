@@ -202,7 +202,7 @@ const SCENES: SceneItem[] = [
     isEight: false,
     deckCountText: '1 副牌 · 52张',
     modeDesc: '预约专列 · 每日06:00结算',
-    ruleDesc: '一列火车 · 每节车厢10张牌桌 · 东南西北自主选位 · 每日06:00统一比水结算 · 准入100分',
+    ruleDesc: '系统自动分配席位 · 每节车厢10局盲抽理牌 · 每日06:00统一比水结算(未完牌局托管自动提交) · 准入100分',
     baseStake: 100,
   },
   {
@@ -219,8 +219,8 @@ const SCENES: SceneItem[] = [
     name: '八人预约场',
     isEight: true,
     deckCountText: '2 副牌 · 104张',
-    modeDesc: '豪华专列 · 8方位预约盛宴',
-    ruleDesc: '两副扑克盛宴(104张) · 每节车厢10张牌桌 · 8个方位任选 · 每日06:00统一结算 · 准入500分',
+    modeDesc: '豪华专列 · 系统自动分位',
+    ruleDesc: '两副扑克盛宴(104张) · 系统自动分配席位 · 每节车厢10局盲抽理牌 · 每日06:00统一结算(未完自动托管提交) · 准入500分',
     baseStake: 500,
   },
 ];
