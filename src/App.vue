@@ -312,7 +312,7 @@
           </div>
         </div>
 
-        <!-- Right: Actions, Fullscreen, Coins, Audio, Danmaku & Chat -->
+        <!-- Right: Coins, Voice Chat, Audio & Fullscreen -->
         <div class="flex items-center gap-1 sm:gap-1.5">
 
           <!-- Coins Badge (Click opens Points Management) -->
@@ -379,17 +379,6 @@
             </div>
           </div>
 
-          <!-- 卫星天线按钮 (点击打开茶楼台词语音抽屉，纯图标不显示文字) -->
-          <button
-            type="button"
-            @click="showChatDrawer = !showChatDrawer"
-            class="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border flex items-center justify-center text-xs transition-all active:scale-95 cursor-pointer shrink-0"
-            :class="showChatDrawer ? 'bg-amber-600/50 text-amber-300 border-amber-500/80 shadow-[0_0_10px_rgba(245,158,11,0.4)]' : 'bg-black/60 text-white/80 border-white/15 hover:border-amber-400 hover:text-white'"
-            title="茶楼台词语音与弹幕"
-          >
-            📡
-          </button>
-
           <!-- Quick Audio Mute -->
           <button
             type="button"
@@ -414,26 +403,6 @@
 
       <!-- Center Fullscreen Table Stage Area (全屏无黑边牌桌舞台) -->
       <div class="w-full h-full absolute inset-0 overflow-hidden flex flex-col items-center justify-center p-0">
-
-        <!-- Fullscreen Floating Danmaku Stream Layer (书法古风雅致弹幕) -->
-        <div v-if="danmakuEnabled" class="absolute inset-0 pointer-events-none z-35 overflow-hidden">
-          <div
-            v-for="dm in danmakuItems"
-            :key="dm.id"
-            class="danmaku-item absolute flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-black/95 via-[#22160F]/95 to-black/95 border border-amber-500/40 backdrop-blur-md whitespace-nowrap shadow-[0_4px_20px_rgba(0,0,0,0.85)] text-xs"
-            :style="{
-              top: `${dm.top}%`,
-              animationDuration: `${dm.duration}s`
-            }"
-          >
-            <span class="text-sm filter drop-shadow">{{ dm.avatar || '🏮' }}</span>
-            <span class="font-serif font-bold text-amber-300 text-[11px]">{{ dm.sender }}:</span>
-            <span class="text-[#FDFBF7] font-serif tracking-wide">“{{ dm.text }}”</span>
-            <span class="text-[10px] text-amber-400/90 animate-pulse">🔊</span>
-          </div>
-        </div>
-
-
         <!-- Central Panoramic Game Table Frame (全屏伸展自适应，无多余外框挤压) -->
         <div class="w-full h-full flex flex-col items-center justify-center relative transition-all min-h-0">
           <!-- 3 Canvas Game Engines Inheriting Matching Color & Real Players -->
@@ -507,184 +476,6 @@
               返回游戏大厅
             </button>
           </div>
-        </div>
-
-        <!-- Redesigned Classical Teahouse Dialogue Drawer (Voice Catchphrases & Danmaku Only) -->
-        <div
-          v-if="showChatDrawer"
-          class="absolute right-0 top-0 bottom-0 w-84 sm:w-96 bg-gradient-to-b from-[#1C130D]/98 via-[#130C07]/98 to-[#0C0704]/98 backdrop-blur-2xl border-l border-amber-900/60 p-3.5 z-50 flex flex-col justify-between shadow-[0_0_60px_rgba(0,0,0,0.95)] animate-slide-left"
-        >
-          <div class="flex-1 flex flex-col overflow-hidden">
-            <!-- Teahouse Drawer Header with Danmaku Toggle Switch -->
-            <div class="flex items-center justify-between pb-3 mb-2.5 border-b border-amber-900/40 shrink-0">
-              <div class="flex items-center gap-2">
-                <span class="text-xl filter drop-shadow">🏮</span>
-                <div>
-                  <h3 class="font-bold text-sm text-[#F5EFE6] font-serif tracking-wider">茶楼台词 · 经典对白原声</h3>
-                  <p class="text-[10px] text-amber-300/70 font-serif">真人发音 · 飞屏弹幕 · 牌桌交锋</p>
-                </div>
-              </div>
-              <div class="flex items-center gap-2">
-                <!-- Danmaku Global Toggle Button -->
-                <button
-                  type="button"
-                  @click="danmakuEnabled = !danmakuEnabled"
-                  class="px-2 py-0.5 rounded-full border text-[10px] font-medium transition-all flex items-center gap-1 cursor-pointer"
-                  :class="danmakuEnabled ? 'bg-amber-500/25 text-amber-300 border-amber-400/60 shadow-[0_0_10px_rgba(245,158,11,0.3)]' : 'bg-stone-900/80 text-stone-400 border-stone-700/60'"
-                  :title="danmakuEnabled ? '点击关闭全屏横向弹幕飞屏' : '点击开启全屏横向弹幕飞屏'"
-                >
-                  <span>{{ danmakuEnabled ? '🏮 弹幕: 开启' : '💤 弹幕: 关闭' }}</span>
-                  <span
-                    class="w-1.5 h-1.5 rounded-full"
-                    :class="danmakuEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-stone-500'"
-                  ></span>
-                </button>
-                <button
-                  type="button"
-                  @click="showChatDrawer = false"
-                  class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs text-[#A89887] hover:text-white transition-colors cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <!-- Dialogue Navigation Tabs: Phrase Library vs Voiced History -->
-            <div class="flex items-center gap-1.5 p-1 bg-[#0A0705] rounded-xl border border-amber-900/40 mb-3 shrink-0 text-xs">
-              <button
-                type="button"
-                @click="activeDialogueTab = 'phrases'"
-                :class="activeDialogueTab === 'phrases' ? 'bg-gradient-to-r from-amber-700 via-amber-600 to-amber-700 text-white font-bold shadow-[0_2px_8px_rgba(217,119,6,0.4)]' : 'text-stone-400 hover:text-stone-200'"
-                class="flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 font-serif cursor-pointer"
-              >
-                <span>🎙️</span>
-                <span>经典台词分类</span>
-              </button>
-              <button
-                type="button"
-                @click="activeDialogueTab = 'history'"
-                :class="activeDialogueTab === 'history' ? 'bg-gradient-to-r from-amber-700 via-amber-600 to-amber-700 text-white font-bold shadow-[0_2px_8px_rgba(217,119,6,0.4)]' : 'text-stone-400 hover:text-stone-200'"
-                class="flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1 font-serif cursor-pointer"
-              >
-                <span>📜</span>
-                <span>对白实录 ({{ recentVoicedHistory.length }})</span>
-              </button>
-            </div>
-
-            <!-- Sub-view 1: Categorized Classic Tea House Dialogue Phrases -->
-            <div v-if="activeDialogueTab === 'phrases'" class="flex-1 flex flex-col overflow-hidden">
-              <!-- Category Filter Chips -->
-              <div class="flex items-center gap-1.5 mb-2.5 shrink-0 overflow-x-auto pb-1 text-[11px] scrollbar-thin">
-                <button
-                  v-for="(cat, idx) in PHRASE_CATEGORIES"
-                  :key="cat.name"
-                  type="button"
-                  @click="activePhraseCategory = idx"
-                  :class="activePhraseCategory === idx ? 'bg-amber-600/30 text-amber-200 border-amber-500/80 shadow-[0_0_8px_rgba(245,158,11,0.25)] font-bold' : 'bg-[#18100A] text-stone-400 border-amber-900/30 hover:text-stone-200 hover:border-amber-800/50'"
-                  class="px-2.5 py-1 rounded-lg border transition-all whitespace-nowrap font-serif flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <span>{{ cat.icon }}</span>
-                  <span>{{ cat.name }}</span>
-                </button>
-              </div>
-
-              <!-- Phrases Cards List -->
-              <div class="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-                <div
-                  v-for="phrase in PHRASE_CATEGORIES[activePhraseCategory].list"
-                  :key="phrase"
-                  class="p-2.5 rounded-xl bg-gradient-to-r from-[#1E130B] to-[#160E08] hover:from-[#2A1B10] hover:to-[#20140C] border border-amber-900/40 hover:border-amber-500/50 text-left transition-all flex items-center justify-between group shadow-sm"
-                >
-                  <div class="flex-1 min-w-0 pr-2">
-                    <div class="text-[10px] text-amber-400/80 font-serif mb-0.5 flex items-center gap-1">
-                      <span class="w-1.5 h-1.5 rounded-full bg-amber-500/60"></span>
-                      <span>{{ PHRASE_CATEGORIES[activePhraseCategory].tag }}</span>
-                    </div>
-                    <div class="text-xs text-[#F2ECE1] font-medium tracking-wide group-hover:text-amber-200 transition-colors">
-                      “{{ phrase }}”
-                    </div>
-                  </div>
-                  <!-- Local Audition vs Table Broadcast Buttons -->
-                  <div class="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      @click="previewPhraseVoice(phrase)"
-                      class="px-2 py-1 rounded-lg bg-black/40 hover:bg-black/70 border border-stone-700/60 hover:border-amber-400/60 text-[10px] text-stone-300 hover:text-amber-300 transition-all active:scale-90 flex items-center gap-1 cursor-pointer"
-                      title="试听发音（仅自己可听，不发房间）"
-                    >
-                      <span>🔊</span>
-                      <span class="hidden sm:inline">试听</span>
-                    </button>
-                    <button
-                      type="button"
-                      @click="sendQuickPhrase(phrase)"
-                      class="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 border border-amber-400/50 text-white text-[10px] font-bold shadow-xs transition-all active:scale-90 flex items-center gap-1 cursor-pointer"
-                      title="播报台词并飞屏弹幕"
-                    >
-                      <span>📢</span>
-                      <span>播报</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Sub-view 2: Voiced Dialogue History Log -->
-            <div v-else-if="activeDialogueTab === 'history'" class="flex-1 flex flex-col overflow-hidden">
-              <div v-if="recentVoicedHistory.length === 0" class="flex-1 flex flex-col items-center justify-center p-6 text-center text-stone-500">
-                <span class="text-3xl mb-2 opacity-50">🍵</span>
-                <p class="text-xs font-serif text-stone-400 mb-1">暂无牌桌对白实录</p>
-                <p class="text-[10px] text-stone-500">在左侧台词库或下方发声，即可留下经典雅趣言录</p>
-              </div>
-              <div v-else class="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-                <div
-                  v-for="item in recentVoicedHistory"
-                  :key="item.id"
-                  class="p-2.5 rounded-xl border text-xs leading-relaxed transition-all"
-                  :class="item.isSelf ? 'bg-[#20140B]/90 border-amber-600/40 text-amber-100' : 'bg-[#140E0A]/90 border-stone-800 text-stone-200'"
-                >
-                  <div class="flex items-center justify-between text-[10px] mb-1">
-                    <span class="font-bold flex items-center gap-1" :class="item.isSelf ? 'text-amber-300' : 'text-stone-300'">
-                      <span>{{ item.isSelf ? '🏮 [我]' : '👤' }}</span>
-                      <span>{{ item.sender }}</span>
-                    </span>
-                    <span class="text-stone-500 font-mono text-[9px]">{{ item.timestamp }}</span>
-                  </div>
-                  <div class="font-serif tracking-wide text-xs pl-2 border-l-2" :class="item.isSelf ? 'border-amber-500/80 text-amber-100' : 'border-stone-600 text-stone-300'">
-                    “{{ item.text }}”
-                  </div>
-                  <div class="mt-2 flex items-center justify-end">
-                    <button
-                      type="button"
-                      @click="previewPhraseVoice(item.text)"
-                      class="px-2 py-0.5 rounded bg-black/40 hover:bg-black/60 border border-stone-700 text-[10px] text-amber-300/80 hover:text-amber-300 flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
-                    >
-                      <span>▶</span>
-                      <span>重播此句台词</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Custom Voice Input & Danmaku Broadcast Form -->
-          <form @submit.prevent="sendCustomVoicePhrase" class="pt-3 border-t border-amber-900/40 shrink-0 flex items-center gap-2">
-            <input
-              v-model="customVoiceInput"
-              type="text"
-              maxlength="30"
-              placeholder="输入自拟台词，真人语音播报并飞发弹幕..."
-              class="flex-1 px-3 py-2 text-xs rounded-xl bg-black/60 border border-amber-900/50 text-[#F5EFE6] placeholder-stone-500 focus:outline-none focus:border-amber-400 transition-colors"
-            />
-            <button
-              type="submit"
-              class="px-3 py-2 text-xs font-serif font-bold rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white border border-amber-400/50 transition-all whitespace-nowrap shadow-md active:scale-95 flex items-center gap-1 cursor-pointer"
-            >
-              <span>📢</span>
-              <span>语音飞屏</span>
-            </button>
-          </form>
         </div>
       </div>
     </div>
@@ -958,11 +749,6 @@ import type { ShisanshuiSceneMode } from './games/shisanshui/types.ts';
 import type { YansanSceneMode } from './games/yansan/types.ts';
 import TeahouseChatroom, { type ScenePlayer } from './components/TeahouseChatroom.vue';
 import GameRulesModal from './components/GameRulesModal.vue';
-import {
-  QUICK_PHRASES,
-  PHRASE_CATEGORIES,
-  type VoicedHistoryItem,
-} from './data/teahousePhrases';
 
 import { soundFX } from './utils/sound';
 import { haptics } from './utils/haptics';
@@ -1109,11 +895,6 @@ const getGameSvg = (id: GameType) => {
 };
 
 
-
-const activeDialogueTab = ref<'phrases' | 'history'>('phrases');
-const activePhraseCategory = ref(0);
-const customVoiceInput = ref('');
-const recentVoicedHistory = reactive<VoicedHistoryItem[]>([]);
 
 // Reactive states
 const currentView = ref<'lobby' | 'arena' | 'chatroom'>('lobby');
@@ -1332,10 +1113,6 @@ const currentSceneDisplayName = computed(() => {
   return '未加入任何游戏';
 });
 
-// Danmaku and Teahouse Dialogue State
-const danmakuEnabled = ref(false);
-const danmakuItems = reactive<{ id: string; sender: string; avatar: string; text: string; prop?: string; color: string; top: number; duration: number }[]>([]);
-
 // Category tabs for compact lobby
 const activeCategoryTab = ref<'all' | 'racing' | 'strategy'>('all');
 const filteredGameModules = computed(() => {
@@ -1350,7 +1127,6 @@ const filteredGameModules = computed(() => {
 
 // Rotated 90 degrees landscape mode (default true: 全界面旋转90度横屏模式，包括大厅)
 const isRotated90 = ref(true);
-const showChatDrawer = ref(false);
 
 const showAuthModal = ref(false);
 const showPointsModal = ref(false);
@@ -1463,7 +1239,6 @@ const currentTheme = ref<TableTheme>(getGameTheme('yansan'));
 const soundOn = ref(soundFX.enabled);
 
 const rooms = ref<any[]>([]);
-const chatInput = ref('');
 const floatingProps = reactive<{ id: string; sender: string; icon: string; x: number; y: number }[]>([]);
 const activeSpeechBubble = ref('');
 let speechTimer: any = null;
@@ -1597,7 +1372,6 @@ function startOfflineSoloGame(gt: GameType, sceneMode: string) {
   showOfflineSoloModal.value = false;
   soundFX.playTap();
   startPracticeGame(gt, sceneMode);
-  triggerSpeechBubble('🎮 已进入离线单机试玩模式，3位智能AI陪练已就位！');
 }
 
 // 移动端/锁屏唤醒平滑恢复网络浮动标识 (Smooth Reconnection Indicator)
@@ -1885,7 +1659,6 @@ function onSelectMahjongScene(mode: MahjongSceneMode) {
   activeSceneMode.value = mode;
   activeGameType.value = 'mahjong';
   currentTheme.value = getGameTheme('mahjong');
-  showChatDrawer.value = false;
   currentWaitingRoomPlayers.value = [];
   currentView.value = 'chatroom';
   notifyPresence('mahjong', mode);
@@ -1910,7 +1683,6 @@ function onSelectShisanshuiScene(mode: ShisanshuiSceneMode) {
   activeSceneMode.value = mode;
   activeGameType.value = 'shisanshui';
   currentTheme.value = getGameTheme('shisanshui');
-  showChatDrawer.value = false;
   currentWaitingRoomPlayers.value = [];
   if (mode === 'four-booking' || mode === 'eight-booking') {
     activeRoomId.value = `booking-${mode}`;
@@ -1943,7 +1715,6 @@ function onSelectYansanScene(mode: YansanSceneMode) {
   activeSceneMode.value = mode;
   activeGameType.value = 'yansan';
   currentTheme.value = getGameTheme('yansan');
-  showChatDrawer.value = false;
   currentWaitingRoomPlayers.value = [];
   currentView.value = 'chatroom';
   notifyPresence('yansan', mode);
@@ -2041,7 +1812,6 @@ function enterRoom(r: any, suppliedPasscode?: string) {
     activeSceneMode.value = r.sceneMode;
   }
   currentTheme.value = getGameTheme(r.gameType);
-  showChatDrawer.value = false;
   try {
     ws.send(JSON.stringify({
       type: 'room_join',
@@ -2243,7 +2013,6 @@ function returnToLobby(forceExit: boolean | any = false) {
   clearRoomTableSnapshots(activeRoomId.value);
   clearActiveGameLock();
   currentView.value = 'lobby';
-  showChatDrawer.value = false;
   isPracticeMode.value = false;
   hasSelectedScene.value = false;
   activeRoomId.value = '';
@@ -2899,7 +2668,6 @@ function connectWs(forceReconnect = false) {
             }
           }
           if (resolvedRoomGame && currentView.value !== 'arena') {
-            showChatDrawer.value = false;
             currentView.value = 'arena';
             soundFX.playVictory?.();
           }
@@ -2982,35 +2750,9 @@ function connectWs(forceReconnect = false) {
           ? msg.message.senderId === userProfile.id
           : Boolean(msg.message?.sender && msg.message.sender === userProfile.name);
         const voiceSrc = resolveVoicePlayUrl(msg.message?.audioUrl || msg.message?.audio);
-        if (voiceSrc) {
+        if (voiceSrc && !isMyOwnVoice) {
           // 发送者本人无需二次播放自己录制的语音，仅牌桌内其他牌友收听
-          if (!isMyOwnVoice) {
-            playVoiceBroadcast(voiceSrc, msg.message.sender, msg.message.duration || 1);
-          }
-        } else if (msg.message.voice && msg.message.text) {
-          if (!isMyOwnVoice) {
-            soundFX.speakVoice(msg.message.text);
-          }
-        }
-        if (msg.message.text) {
-          recentVoicedHistory.unshift({
-            id: `vh-${Date.now()}-${Math.random()}`,
-            text: msg.message.text,
-            sender: msg.message.sender || '牌友',
-            timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            isSelf: isMyOwnVoice,
-          });
-          if (recentVoicedHistory.length > 40) recentVoicedHistory.pop();
-        }
-        const isRecordedVoiceChat = Boolean(
-          voiceSrc ||
-          msg.message?.audioUrl ||
-          msg.message?.audio ||
-          (msg.message?.voice && typeof msg.message?.text === 'string' && msg.message.text.includes('[牌桌实时语音'))
-        );
-        if (!isRecordedVoiceChat) {
-          addDanmaku(msg.message.sender, msg.message.avatar || '👤', msg.message.text, msg.message.prop);
-          triggerSpeechBubble(`${msg.message.sender}: ${msg.message.text}`);
+          playVoiceBroadcast(voiceSrc, msg.message.sender, msg.message.duration || 1);
         }
       } else if (msg.type === 'user_coins_updated') {
         const cleanUserPhone = String(userProfile.phone || '').trim().replace(/\D/g, '');
@@ -3112,29 +2854,6 @@ function sendPing() {
   }
 }
 
-function addDanmaku(sender: string, avatar: string, text: string, prop?: string) {
-  if (!danmakuEnabled.value) return;
-  const colors = ['#F59E0B', '#10B981', '#3B82F6', '#EC4899', '#A855F7', '#F97316'];
-  const color = colors[Math.floor(Math.random() * colors.length)];
-  const top = Math.floor(12 + Math.random() * 68);
-  const duration = 6.5 + Math.random() * 4;
-  const dm = {
-    id: `dm-${Date.now()}-${Math.random()}`,
-    sender,
-    avatar: avatar || '🏮',
-    text,
-    prop,
-    color,
-    top,
-    duration,
-  };
-  danmakuItems.push(dm);
-  setTimeout(() => {
-    const idx = danmakuItems.findIndex((d) => d.id === dm.id);
-    if (idx !== -1) danmakuItems.splice(idx, 1);
-  }, duration * 1000 + 400);
-}
-
 function triggerFloatingProp(sender: string, icon: string) {
   const id = `${Date.now()}-${Math.random()}`;
   const x = Math.floor(20 + Math.random() * 55);
@@ -3152,64 +2871,6 @@ function triggerSpeechBubble(text: string) {
   speechTimer = setTimeout(() => {
     activeSpeechBubble.value = '';
   }, 3500);
-}
-
-function sendChat() {
-  const text = chatInput.value.trim();
-  if (!text) return;
-  sendQuickPhrase(text);
-  chatInput.value = '';
-}
-
-function previewPhraseVoice(phrase: string) {
-  soundFX.playTap();
-  soundFX.speakVoice(phrase);
-}
-
-function sendCustomVoicePhrase() {
-  const text = customVoiceInput.value.trim();
-  if (!text) return;
-  sendQuickPhrase(text);
-  customVoiceInput.value = '';
-}
-
-function sendQuickPhrase(phrase: string) {
-  if (!phrase || !phrase.trim()) return;
-  const cleanText = phrase.trim();
-
-  // 记录到本地对白实录
-  recentVoicedHistory.unshift({
-    id: `vh-${Date.now()}-${Math.random()}`,
-    text: cleanText,
-    sender: userProfile.name,
-    timestamp: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    isSelf: true,
-  });
-  if (recentVoicedHistory.length > 40) recentVoicedHistory.pop();
-
-  // 若处于联机房间，向房间内所有牌友广播台词语音与弹幕
-  if (activeRoom.value && ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({
-      type: 'game_chat',
-      roomId: activeRoom.value.id,
-      sender: userProfile.name,
-      senderId: userProfile.id,
-      avatar: userProfile.avatar,
-      text: cleanText,
-      voice: true,
-    }));
-    addPacketLog('OUT', `VOICE: ${cleanText.slice(0, 10)}`);
-  }
-
-  // 本地即时发音、飞屏弹幕与桌面气泡
-  soundFX.speakVoice(cleanText);
-  addDanmaku(userProfile.name, userProfile.avatar, cleanText);
-  triggerSpeechBubble(`${userProfile.name}: ${cleanText}`);
-  soundFX.playTap();
-}
-
-function sendCategorizedPhrase(phrase: string) {
-  sendQuickPhrase(phrase);
 }
 
 // Table Top Banner Voice Recording & Broadcast Engine
@@ -4072,21 +3733,6 @@ onBeforeUnmount(() => {
 
 .animate-slide-left {
   animation: slideLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes danmakuSlide {
-  0% {
-    transform: translateX(100vw);
-  }
-  100% {
-    transform: translateX(-150%);
-  }
-}
-
-.danmaku-item {
-  animation-name: danmakuSlide;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
 }
 
 @keyframes bounceOnce {
