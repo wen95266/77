@@ -232,6 +232,12 @@ import {
   shouldSmartKongHand,
   findSmartSelfKong,
 } from '../../games/mahjong/aiWinEngine';
+import {
+  reconcileMySeatDiscardEcho,
+  shouldAutoPassServerClaimWindow,
+  isMyHandCountDesynced,
+  didMahjongWinSettle,
+} from '../../games/mahjong/mahjongStateGuard';
 
 const props = defineProps<{
   tableTheme?: TableTheme;
@@ -367,6 +373,27 @@ function relToAbsSeat(relSeat: number): number {
 
 function absToRelSeat(absSeat: number): number {
   return (absSeat - mySeat.value + 4) % 4;
+}
+
+let lastReconnectSyncRequestAt = 0;
+
+function requestSceneReconnectSync(force = false) {
+  if (props.isPracticeMode || !props.ws || props.ws.readyState !== WebSocket.OPEN || !props.roomId) return;
+  const now = Date.now();
+  if (!force && now - lastReconnectSyncRequestAt < 1500) return;
+  lastReconnectSyncRequestAt = now;
+  try {
+    props.ws.send(
+      JSON.stringify({
+        type: 'scene_reconnect',
+        roomId: props.roomId,
+        playerId: props.currentUser?.id,
+        playerName: props.currentUser?.name,
+        gameType: 'mahjong',
+        sceneMode: props.sceneMode,
+      })
+    );
+  } catch {}
 }
 
 function sendGameMove(action: string, extraPayload: any = {}) {
@@ -663,6 +690,7 @@ function startTurnCountdown() {
       } else {
         const absSeat = relToAbsSeat(turnPlayer.value);
         if (props.isPracticeMode && isSeatBot(absSeat)) {
+          clearBotTimers();
           botPlay(turnPlayer.value, () => passTurnToNext(turnPlayer.value));
         }
       }
@@ -749,6 +777,15 @@ function clearOnlinePendingFlags() {
   }
 }
 
+function clearBotTimers() {
+  if (botTimer) {
+    clearTimeout(botTimer);
+    botTimer = null;
+  }
+  botActionTimers.forEach((t) => clearTimeout(t));
+  botActionTimers = [];
+}
+
 function armOnlinePendingWatchdog() {
   if (onlinePendingWatchdog) {
     clearTimeout(onlinePendingWatchdog);
@@ -761,8 +798,11 @@ function armOnlinePendingWatchdog() {
       isOnlineGangPending = false;
       isOnlineHuPending = false;
       drawTable();
+      if (isOnlineMultiplayerRoom.value && !hasWon.value && !showSettlement.value && !isDrawStalemate.value && dealingPhase.value === 'playing') {
+        requestSceneReconnectSync(true);
+      }
     }
-  }, 6000);
+  }, 4500);
 }
 
 function stopClaimCountdown() {
@@ -791,16 +831,11 @@ function cleanAllGameTimers() {
   lastOptimisticDrawId = null;
   lastOptimisticSuppTileId = null;
   lastDrawnTileIdByRelSeat.fill(null);
-  if (botTimer) {
-    clearTimeout(botTimer);
-    botTimer = null;
-  }
+  clearBotTimers();
   if (announceTimer) {
     clearTimeout(announceTimer);
     announceTimer = null;
   }
-  botActionTimers.forEach((t) => clearTimeout(t));
-  botActionTimers = [];
   pendingClaimNext = null;
 }
 
@@ -890,7 +925,7 @@ function waitForPlayerClaim(next: () => void) {
     }
     claimWaitTimer = setTimeout(() => {
       claimWaitTimer = null;
-      if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing' || !lastDiscarded.value || pendingPengTurn.value !== null) return;
+      if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing' || !lastDiscarded.value) return;
       if (isOnlineMultiplayerRoom.value && props.ws && props.ws.readyState === WebSocket.OPEN) {
         sendGameMove('pass', { absSeat: mySeat.value, discardId: lastDiscarded.value?.id });
         return;
@@ -930,7 +965,7 @@ function waitForPlayerClaim(next: () => void) {
     const waitDelay = 550;
     claimWaitTimer = setTimeout(() => {
       claimWaitTimer = null;
-      if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing' || !lastDiscarded.value || pendingPengTurn.value !== null) return;
+      if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing' || !lastDiscarded.value) return;
       next();
     }, waitDelay);
   }
@@ -990,6 +1025,8 @@ function checkAutoHostTurn() {
       }
     }
     if (myHand.value.length % 3 === 2) {
+      pendingPengTurn.value = null;
+      passedDiscardId.value = null;
       const bestDiscardIdx = findSmartBestDiscard(myHand.value);
       const safeIdx = Math.max(0, Math.min(myHand.value.length - 1, bestDiscardIdx));
       const discarded = myHand.value.splice(safeIdx, 1)[0];
@@ -1005,6 +1042,7 @@ function checkAutoHostTurn() {
         drawTable();
         emit('move', { action: 'discard', tile: discarded });
         sendGameMove('discard', { tile: discarded, absSeat: mySeat.value });
+        saveLocalSnapshot();
         passTurnToNext(0);
       }
     } else if (myHand.value.length % 3 === 1) {
@@ -2771,12 +2809,7 @@ function handlePeng() {
   isClaiming.value = false;
   isWaitingServerClaimWindow.value = false;
   passedDiscardId.value = null;
-  if (botTimer) {
-    clearTimeout(botTimer);
-    botTimer = null;
-  }
-  botActionTimers.forEach((t) => clearTimeout(t));
-  botActionTimers = [];
+  clearBotTimers();
 
   const d = lastDiscarded.value;
   const matches = myHand.value.filter((c) => c.type === d.type && c.value === d.value).slice(0, 2);
@@ -2832,12 +2865,7 @@ function handleGang() {
   isClaiming.value = false;
   isWaitingServerClaimWindow.value = false;
   passedDiscardId.value = null;
-  if (botTimer) {
-    clearTimeout(botTimer);
-    botTimer = null;
-  }
-  botActionTimers.forEach((t) => clearTimeout(t));
-  botActionTimers = [];
+  clearBotTimers();
 
   let kongedOpponentSeat: number | null = null;
   let resolvedGangType: 'ming' | 'an' | 'bu' | null = null;
@@ -3072,7 +3100,8 @@ function findPracticeBotClaimSeat(fromRelSeat: number): { seat: number; claimTyp
 function passTurnToNext(fromRelSeat: number) {
   stopTurnCountdown();
   stopClaimCountdown();
-  if (botTimer) clearTimeout(botTimer);
+  clearBotTimers();
+  pendingPengTurn.value = null;
   if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing') return;
 
   // 练习模式：检查场上任意非出牌方机器人是否可以明杠或碰牌截击（不仅限于下家）
@@ -3086,7 +3115,7 @@ function passTurnToNext(fromRelSeat: number) {
       saveLocalSnapshot();
       const claimDelay = Math.floor(380 + Math.random() * 260);
       const t = setTimeout(() => {
-        if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing') return;
+        if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing') return;
         botPlay(claimBotSeat, () => {
           passTurnToNext(claimBotSeat);
         }, claimResult.claimType);
@@ -3114,7 +3143,7 @@ function passTurnToNext(fromRelSeat: number) {
     if (props.isPracticeMode && isSeatBot(nextAbsSeat)) {
       const thinkTime = Math.floor(400 + Math.random() * 400);
       const t = setTimeout(() => {
-        if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing') return;
+        if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing') return;
         botPlay(nextRelSeat, () => {
           passTurnToNext(nextRelSeat);
         });
@@ -3190,19 +3219,27 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
       // 检查杠上开花或四红中
       if (isHongzhongMode.value && oppHands.value[botIdx].filter(isHongzhong).length === 4) {
         triggerMahjongWin(seat, true);
-        return;
+        if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
       }
       const canGangHu = isHongzhongMode.value ? checkHongzhongWin(oppHands.value[botIdx]) : checkMahjongWin(oppHands.value[botIdx]);
       if (canGangHu) {
         triggerMahjongWin(seat, false);
-        return;
+        if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
       }
 
+      clearBotTimers();
       const t = setTimeout(() => {
-        if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing') return;
-        const updatedHand = oppHands.value[botIdx];
+        if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing') return;
+        pendingPengTurn.value = null;
+        const updatedHand = oppHands.value[botIdx] || [];
+        if (updatedHand.length === 0) {
+          triggerDrawStalemate('牌局状态异常流局！', true);
+          return;
+        }
         const bestDiscardIdx = findBotSmartBestDiscard(updatedHand, botIdx);
-        const [discarded] = updatedHand.splice(bestDiscardIdx, 1);
+        const safeIdx = Math.max(0, Math.min(updatedHand.length - 1, bestDiscardIdx));
+        const [discarded] = updatedHand.splice(safeIdx, 1);
+        if (!discarded) return;
         discarded.discardBy = seat;
         oppHands.value[botIdx] = sortHand(updatedHand);
 
@@ -3244,12 +3281,19 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
       tipMessage.value = `🀄 【${SEAT_NAMES[seat]}】大喊：碰！拿下了【${d.text}】`;
       drawTable();
 
+      clearBotTimers();
       const t = setTimeout(() => {
-        if (hasWon.value || showSettlement.value || dealingPhase.value !== 'playing') return;
+        if (hasWon.value || showSettlement.value || isDrawStalemate.value || dealingPhase.value !== 'playing') return;
         pendingPengTurn.value = null;
-        const updatedHand = oppHands.value[botIdx];
+        const updatedHand = oppHands.value[botIdx] || [];
+        if (updatedHand.length === 0) {
+          triggerDrawStalemate('牌局状态异常流局！', true);
+          return;
+        }
         const bestDiscardIdx = findBotSmartBestDiscard(updatedHand, botIdx);
-        const [discarded] = updatedHand.splice(bestDiscardIdx, 1);
+        const safeIdx = Math.max(0, Math.min(updatedHand.length - 1, bestDiscardIdx));
+        const [discarded] = updatedHand.splice(safeIdx, 1);
+        if (!discarded) return;
         discarded.discardBy = seat;
         oppHands.value[botIdx] = sortHand(updatedHand);
 
@@ -3268,6 +3312,17 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
     }
   }
 
+  // 防手牌张数意外为 3k（例如多减或竞态）的自愈补正
+  if (botHand.length % 3 === 0) {
+    if (wallPool.length === 0) {
+      triggerDrawStalemate('牌墙已摸空，荒牌流局！', true);
+      return;
+    }
+    const repairTile = wallPool.shift()!;
+    wallCount.value = wallPool.length;
+    botHand.push(repairTile);
+  }
+
   // 2. 摸牌判断：仅在手牌为 3k+1 张（如13张）时从牌墙摸1张牌入座
   if (botHand.length % 3 === 1) {
     if (wallPool.length === 0) {
@@ -3282,14 +3337,14 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
   // 规则：摸到四张红中直接结束游戏！
   if (isHongzhongMode.value && botHand.filter(isHongzhong).length === 4) {
     triggerMahjongWin(seat, true);
-    return;
+    if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
   }
 
   // Check if bot completed a winning hand by self-draw (自摸和牌)
   const botCanHu = isHongzhongMode.value ? checkHongzhongWin(botHand) : checkMahjongWin(botHand);
   if (botCanHu) {
     triggerMahjongWin(seat, false);
-    return;
+    if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
   }
 
   // 智能暗杠 / 补杠判断
@@ -3342,20 +3397,27 @@ function botPlay(seat: number, next: () => void, preClaimedType?: 'ming' | 'peng
       }
       if (isHongzhongMode.value && oppHands.value[botIdx].filter(isHongzhong).length === 4) {
         triggerMahjongWin(seat, true);
-        return;
+        if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
       }
       const canGangHu = isHongzhongMode.value ? checkHongzhongWin(oppHands.value[botIdx]) : checkMahjongWin(oppHands.value[botIdx]);
       if (canGangHu) {
         triggerMahjongWin(seat, false);
-        return;
+        if (didMahjongWinSettle({ hasWon: hasWon.value, showSettlement: showSettlement.value, dealingPhase: dealingPhase.value })) return;
       }
     }
   }
 
   // 2. Pro-level AI selection using findBotSmartBestDiscard
-  const currentBotHand = oppHands.value[botIdx];
+  pendingPengTurn.value = null;
+  const currentBotHand = oppHands.value[botIdx] || [];
+  if (currentBotHand.length === 0) {
+    triggerDrawStalemate('牌墙已摸空，荒牌流局！', true);
+    return;
+  }
   const bestDiscardIdx = findBotSmartBestDiscard(currentBotHand, botIdx);
-  const [discarded] = currentBotHand.splice(bestDiscardIdx, 1);
+  const safeIdx = Math.max(0, Math.min(currentBotHand.length - 1, bestDiscardIdx));
+  const [discarded] = currentBotHand.splice(safeIdx, 1);
+  if (!discarded) return;
   discarded.discardBy = seat;
   oppHands.value[botIdx] = sortHand(currentBotHand);
 
@@ -3465,6 +3527,11 @@ function handleRemoteGameEvent(evtAbsSeat: number, evt: any) {
       }
       if (evt.hasClaimWindow && (canPeng.value || canGang.value)) {
         waitForPlayerClaim(() => handlePassClaim());
+      } else if (shouldAutoPassServerClaimWindow({ evt, mySeat: mySeat.value, canPeng: canPeng.value, canGang: canGang.value })) {
+        passedDiscardId.value = tile.id || '__passed__';
+        sendGameMove('pass', { absSeat: mySeat.value, discardId: tile.id });
+        tipMessage.value = '🀄 等待牌桌流转...';
+        drawTable();
       } else if (evt.hasClaimWindow) {
         tipMessage.value = '🀄 等待其他牌友确认碰/杠...';
         drawTable();
@@ -3768,7 +3835,13 @@ function onWsMessage(ev: MessageEvent) {
       }
       if (msg.deal) {
         const dealIdentifier = msg.deal.dealId || msg.deal.createdAt || '';
-        if (dealIdentifier && dealIdentifier === lastAppliedDealId.value && (dealingPhase.value === 'playing' || dealingPhase.value === 'settled')) {
+        const isActiveOrSettledPhase =
+          dealingPhase.value === 'rolling_dice' ||
+          dealingPhase.value === 'dealing_tiles' ||
+          dealingPhase.value === 'sorting_tiles' ||
+          dealingPhase.value === 'playing' ||
+          dealingPhase.value === 'settled';
+        if (dealIdentifier && dealIdentifier === lastAppliedDealId.value && isActiveOrSettledPhase && myHand.value.length > 0) {
           console.log('🛡️ [麻将防重置] 发牌标识一致，保持当前牌桌或结算状态');
           return;
         }
@@ -3949,6 +4022,21 @@ function onWsMessage(ev: MessageEvent) {
             : `⚠️ 操作已失效，已同步权威牌桌 (${evt.reason || 'sync'})`;
           drawTable();
           saveLocalSnapshot();
+          if (bs?.extraState?.claimWindow) {
+            const cw = bs.extraState.claimWindow;
+            const unpassed = Array.isArray(cw.pendingSeats) && cw.pendingSeats.includes(mySeat.value) &&
+              (!Array.isArray(cw.passedSeats) || !cw.passedSeats.includes(mySeat.value));
+            if (unpassed) {
+              isWaitingServerClaimWindow.value = true;
+              if (canPeng.value || canGang.value) {
+                waitForPlayerClaim(() => handlePassClaim());
+              } else {
+                passedDiscardId.value = lastDiscarded.value?.id || '__passed__';
+                sendGameMove('pass', { absSeat: mySeat.value, discardId: lastDiscarded.value?.id });
+              }
+              return;
+            }
+          }
           if (turnPlayer.value === 0 && !hasWon.value && !showSettlement.value && !isDrawStalemate.value && dealingPhase.value === 'playing') {
             if (myHand.value.length % 3 === 1 && !bs?.extraState?.claimWindow && pendingPengTurn.value === null) {
               handleDraw();
@@ -4020,15 +4108,14 @@ function onWsMessage(ev: MessageEvent) {
       }
 
       const moveCount = typeof msg.moveCount === 'number' ? msg.moveCount : (typeof evt.moveCount === 'number' ? evt.moveCount : -1);
+      const evtAbsSeat = typeof evt.absSeat === 'number' ? evt.absSeat : (typeof evt.seat === 'number' ? evt.seat : (typeof msg.seat === 'number' ? msg.seat : -1));
       const moveKey = evt.action === 'set_auto_host'
         ? ''
-        : `${evt.absSeat}_${evt.action}_${evt.tile?.id || evt.tile?.value || ''}_${evt.suppTile?.id || ''}_${evt.nextTurn ?? ''}_${evt.wallRemaining ?? ''}_${moveCount > 0 ? moveCount : ''}`;
+        : `${evtAbsSeat}_${evt.action}_${evt.tile?.id || evt.tile?.value || ''}_${evt.suppTile?.id || ''}_${evt.nextTurn ?? ''}_${evt.wallRemaining ?? ''}_${moveCount > 0 ? moveCount : ''}`;
 
       if (moveKey && moveKey === lastProcessedMoveKey) return;
       if (moveKey) lastProcessedMoveKey = moveKey;
       if (moveCount > 0) lastProcessedMoveCount = moveCount;
-
-      const evtAbsSeat = typeof evt.absSeat === 'number' ? evt.absSeat : (typeof evt.seat === 'number' ? evt.seat : -1);
 
       if (evt.action === 'set_auto_host') {
         const isManaged = Boolean(evt.isAutoManaged ?? evt.isAutoHost);
@@ -4204,51 +4291,47 @@ function onWsMessage(ev: MessageEvent) {
           if (!hasWon.value && !showSettlement.value && dealingPhase.value !== 'settled') {
             triggerMahjongWin(0, Boolean(evt.isFourHz), { ...evt, fromServerWs: true });
           }
-        } else if (evt.autoDiscard) {
+        } else if (evt.action === 'discard') {
           hasReceivedServerTableProgress = true;
-          // 服务端超时判定为本家自动打牌：严格校验手牌为 3k+2 再移除，防止与本地托管并发重复弃牌
-          if (autoHostTimer) {
+          clearOnlinePendingFlags();
+          if (evt.autoDiscard && autoHostTimer) {
             clearTimeout(autoHostTimer);
             autoHostTimer = null;
           }
-          pendingPengTurn.value = null;
-          stopTurnCountdown();
-          if (myHand.value.length % 3 === 2) {
-            let disc: MahjongTile | undefined;
-            if (evt.tile && myHand.value.length > 0) {
-              let idx = myHand.value.findIndex((c) => c.id === evt.tile.id);
-              if (idx < 0) idx = myHand.value.findIndex((c) => c.type === evt.tile.type && c.value === evt.tile.value);
-              if (idx >= 0) {
-                disc = myHand.value.splice(idx, 1)[0];
-              }
-            }
-            if (disc) {
-              disc.discardBy = 0;
-              discards.value.push(disc);
-              lastDiscarded.value = disc;
-              myHand.value = sortHand(myHand.value);
-            }
+          const rec = reconcileMySeatDiscardEcho({
+            myHand: myHand.value,
+            discards: discards.value,
+            evt,
+            absToRelSeat,
+            sortHandFn: sortHand,
+          });
+          if (rec.shouldClearPendingPeng) {
+            pendingPengTurn.value = null;
           }
-          selectedIndex.value = null;
-          isAutoHost.value = true;
-          isWaitingServerClaimWindow.value = Boolean(evt.hasClaimWindow);
-          if (evt.nextTurn !== undefined) {
-            turnPlayer.value = absToRelSeat(evt.nextTurn);
-          } else {
-            turnPlayer.value = 1;
+          if (rec.didRemoveTile && rec.removedTile) {
+            stopTurnCountdown();
+            myHand.value = rec.updatedHand;
+            lastDiscarded.value = rec.removedTile;
+            selectedIndex.value = null;
           }
-          drawTable();
-          saveLocalSnapshot();
-        } else if (evt.action === 'discard') {
-          hasReceivedServerTableProgress = true;
+          if (evt.autoDiscard) {
+            isAutoHost.value = true;
+          }
           isWaitingServerClaimWindow.value = Boolean(evt.hasClaimWindow);
           if (typeof evt.wallRemaining === 'number') {
             wallCount.value = evt.wallRemaining;
           }
+          if ((rec.didRemoveTile || evt.autoDiscard) && rec.nextTurnRel !== null) {
+            turnPlayer.value = rec.nextTurnRel;
+          }
           if (evt.hasClaimWindow) {
             tipMessage.value = '🀄 等待其他牌友确认碰/杠...';
-            drawTable();
           }
+          drawTable();
+          saveLocalSnapshot();
+        }
+        if (dealingPhase.value === 'playing' && !hasWon.value && !showSettlement.value && !isDrawStalemate.value && isMyHandCountDesynced(msg.boardState, mySeat.value, myHand.value.length)) {
+          requestSceneReconnectSync();
         }
       }
     }
@@ -4261,6 +4344,7 @@ watch(() => props.ws, (newWs, oldWs) => {
   if (oldWs) {
     try { oldWs.removeEventListener('message', onWsMessage); } catch {}
   }
+  const hadStalledPending = isOnlineDrawPending || isOnlinePengPending || isOnlineGangPending || isOnlineHuPending;
   if (!newWs || newWs !== oldWs) {
     clearOnlinePendingFlags();
   }
@@ -4269,6 +4353,16 @@ watch(() => props.ws, (newWs, oldWs) => {
       newWs.removeEventListener('message', onWsMessage);
       newWs.addEventListener('message', onWsMessage);
     } catch {}
+    const syncOnOpen = () => {
+      if (!props.isPracticeMode && dealingPhase.value === 'playing' && !hasWon.value && !isDrawStalemate.value && (hadStalledPending || oldWs !== newWs)) {
+        requestSceneReconnectSync(true);
+      }
+    };
+    if (newWs.readyState === WebSocket.OPEN) {
+      syncOnOpen();
+    } else {
+      try { newWs.addEventListener('open', syncOnOpen, { once: true }); } catch {}
+    }
     if (!props.isPracticeMode && hasClickedReady.value && (hasWon.value || isDrawStalemate.value || dealingPhase.value === 'settled')) {
       const sendReady = () => {
         try {

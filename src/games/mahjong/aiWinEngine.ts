@@ -152,7 +152,9 @@ export function checkMahjongWinLocal(hand: Pick<MahjongTile, 'type' | 'value'>[]
   }
 
   const groups: Record<string, number[]> = { wan: [], tiao: [], tong: [], zi: [] };
-  hand.forEach((c) => groups[c.type].push(c.value));
+  hand.forEach((c) => {
+    if (c && groups[c.type]) groups[c.type].push(c.value);
+  });
   Object.values(groups).forEach((arr) => arr.sort((a, b) => a - b));
 
   for (const [t, vals] of Object.entries(groups)) {
@@ -920,7 +922,9 @@ export function scoreMahjongHand(
   let totalScore = (8 - shantenVal) * 6000;
 
   const groups: Record<string, number[]> = { wan: [], tiao: [], tong: [], zi: [] };
-  tiles.forEach((t) => groups[t.type].push(t.value));
+  tiles.forEach((t) => {
+    if (t && groups[t.type]) groups[t.type].push(t.value);
+  });
 
   if (ctx.hongzhongMode) {
     const hzCount = tiles.filter(isHongzhong).length;

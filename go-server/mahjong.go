@@ -724,6 +724,34 @@ func executeMahjongDrawStalemate(ctx *HubContext, room *RoomState, triggerSeat i
 	})
 }
 
+func isMahjongSeatAutoLike(room *RoomState, bs *AuthoritativeBoardState, seat int) bool {
+	var pl *ScenePlayer
+	for i := range room.Players {
+		if room.Players[i].Seat == seat {
+			pl = &room.Players[i]
+			break
+		}
+	}
+	return (pl != nil && (pl.IsAutoManaged || pl.IsDisconnected || isBotLikePlayer(*pl))) ||
+		(bs != nil && bs.AutoManagedSeats != nil && bs.AutoManagedSeats[seat])
+}
+
+func areAllClaimPendingSeatsDone(room *RoomState, bs *AuthoritativeBoardState, cw *MahjongClaimWindow) bool {
+	if cw == nil {
+		return true
+	}
+	passed := map[int]bool{}
+	for _, ps := range cw.PassedSeats {
+		passed[ps] = true
+	}
+	for _, ps := range cw.PendingSeats {
+		if !passed[ps] && !isMahjongSeatAutoLike(room, bs, ps) {
+			return false
+		}
+	}
+	return true
+}
+
 func computeMahjongClaimPendingSeats(room *RoomState, bs *AuthoritativeBoardState, discardSeat int, discTile *MahjongTile) []int {
 	if discTile == nil || room.Deal == nil || room.Deal.MahjongSeatCards == nil {
 		return nil
@@ -738,16 +766,7 @@ func computeMahjongClaimPendingSeats(room *RoomState, bs *AuthoritativeBoardStat
 		if s == discardSeat {
 			continue
 		}
-		var pl *ScenePlayer
-		for i := range room.Players {
-			if room.Players[i].Seat == s {
-				pl = &room.Players[i]
-				break
-			}
-		}
-		isAuto := (pl != nil && (pl.IsAutoManaged || pl.IsDisconnected || isBotLikePlayer(*pl))) ||
-			(bs.AutoManagedSeats != nil && bs.AutoManagedSeats[s])
-		if isAuto {
+		if isMahjongSeatAutoLike(room, bs, s) {
 			continue
 		}
 		hand := room.Deal.MahjongSeatCards[s]
@@ -918,6 +937,7 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 		bs.UpdatedAt = nowMs()
 		room.LastTurnTs = nowMs()
 
+		isAutoDiscard, _ := p["autoDiscard"].(bool)
 		evt := map[string]interface{}{
 			"action":            "discard",
 			"seat":              seat,
@@ -926,6 +946,7 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 			"wallRemaining":     ex.WallRemaining,
 			"pendingClaimSeats": pendingSeats,
 			"hasClaimWindow":    len(pendingSeats) > 0,
+			"autoDiscard":       isAutoDiscard,
 		}
 		ctx.SendSanitizedToRoom(room, func(rSeat int, _ ScenePlayer) interface{} {
 			return map[string]interface{}{
@@ -1017,6 +1038,7 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 		bs.UpdatedAt = nowMs()
 		room.LastTurnTs = nowMs()
 
+		isAutoDraw, _ := p["autoDraw"].(bool)
 		ctx.SendSanitizedToRoom(room, func(rSeat int, _ ScenePlayer) interface{} {
 			var masked interface{} = drawn
 			if rSeat != seat {
@@ -1027,6 +1049,7 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 				"seat":          seat,
 				"tile":          masked,
 				"wallRemaining": ex.WallRemaining,
+				"autoDraw":      isAutoDraw,
 			}
 			return map[string]interface{}{
 				"type":       "game_event",
@@ -1440,18 +1463,8 @@ func handleMahjongGameMove(ctx *HubContext, sender *WSConn, room *RoomState, sea
 		if !already {
 			ex.ClaimWindow.PassedSeats = append(ex.ClaimWindow.PassedSeats, seat)
 		}
-		// Check if all pending seats passed
-		passed := map[int]bool{}
-		for _, ps := range ex.ClaimWindow.PassedSeats {
-			passed[ps] = true
-		}
-		allPassed := true
-		for _, ps := range ex.ClaimWindow.PendingSeats {
-			if !passed[ps] {
-				allPassed = false
-				break
-			}
-		}
+		// Check if all pending seats passed or turned auto-managed/disconnected
+		allPassed := areAllClaimPendingSeatsDone(room, bs, ex.ClaimWindow)
 		if allPassed {
 			discId := ex.ClaimWindow.DiscardID
 			ex.ClaimWindow = nil
@@ -1534,7 +1547,7 @@ func tickMahjongClaimWindow(ctx *HubContext, room *RoomState, now int64) bool {
 	if cw == nil {
 		return false
 	}
-	if now-cw.CreatedAt < 10500 {
+	if !areAllClaimPendingSeatsDone(room, room.BoardState, cw) && now-cw.CreatedAt < 10500 {
 		return true
 	}
 	discId := cw.DiscardID
@@ -1564,7 +1577,8 @@ func tickMahjongClaimWindow(ctx *HubContext, room *RoomState, now int64) bool {
 			"boardState": sanitizeBoardStateForSeat(room.BoardState, "mahjong", rSeat),
 		}
 	})
-	return true
+	ctx.ScheduleSnapshot()
+	return false
 }
 
 func pickMahjongAutoDiscard(hand []MahjongTile, isHzMode bool) MahjongTile {
@@ -1621,7 +1635,11 @@ func tickMahjongAutoTurn(ctx *HubContext, room *RoomState, currentSeat int, now 
 			executeMahjongDrawStalemate(ctx, room, currentSeat, "牌墙已摸空，荒牌流局！")
 			return
 		}
-		handleMahjongGameMove(ctx, nil, room, currentSeat, "draw", map[string]interface{}{"action": "draw", "seat": currentSeat})
+		handleMahjongGameMove(ctx, nil, room, currentSeat, "draw", map[string]interface{}{
+			"action":   "draw",
+			"seat":     currentSeat,
+			"autoDraw": true,
+		})
 		hand = room.Deal.MahjongSeatCards[currentSeat]
 	}
 

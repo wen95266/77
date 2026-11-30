@@ -38,7 +38,15 @@ import {
   findSmartSelfKong,
   findSmartBestDiscardIdx,
   normalizeServerMelds,
+  checkMahjongWinLocal,
+  scoreMahjongHand,
 } from '../src/games/mahjong/aiWinEngine.ts';
+import {
+  reconcileMySeatDiscardEcho,
+  shouldAutoPassServerClaimWindow,
+  isMyHandCountDesynced,
+  didMahjongWinSettle,
+} from '../src/games/mahjong/mahjongStateGuard.ts';
 
 function yCard(rank: number, suit: '♠' | '♥' | '♣' | '♦'): YansanCard {
   const suitVal = suit === '♠' ? 4 : suit === '♥' ? 3 : suit === '♣' ? 2 : 1;
@@ -907,6 +915,66 @@ function runMahjongTests() {
   assert.equal(new Set(backfilledStl.maTiles.map((t) => t.id)).size, 8, 'Backfilled Ma tiles must not duplicate existing tile IDs');
   assert.equal(backfilledStl.hitMaCount, 7, '6 override 1-tiao + 5-wan should hit 7 Ma (2-wan misses)');
   assert.equal(backfilledStl.netCoinsPerSeat.reduce((a, b) => a + b, 0), 0);
+
+  // 13. Mid-game freeze & online desync guards
+  // (a) Server timeout/auto-discard echo where hand still has 3k+2 (14) tiles must remove discarded tile even if autoDiscard flag was omitted
+  const hand14 = [...tenpaiHand13, mjTile('zi', 1, 'auto-d')];
+  const river: MahjongTile[] = [];
+  const echoRes = reconcileMySeatDiscardEcho({
+    myHand: hand14,
+    discards: river,
+    evt: { action: 'discard', seat: 2, tile: mjTile('zi', 1, 'auto-d'), nextTurn: 3 },
+    absToRelSeat: (abs) => (abs - 2 + 4) % 4,
+    sortHandFn: sortMahjongHand,
+  });
+  assert.equal(echoRes.didRemoveTile, true, '3k+2 hand on server discard echo must reconcile and remove tile');
+  assert.equal(echoRes.updatedHand.length, 13, 'Hand must drop back to 13 (3k+1) tiles so next draw works');
+  assert.equal(river.length, 1, 'Discarded tile must be recorded in discard river');
+  assert.equal(echoRes.nextTurnRel, 1, 'Turn must advance to next seat');
+
+  // When hand already removed optimistically (13 tiles) and non-auto discard echo arrives, must NOT double-remove
+  const alreadyRemovedRes = reconcileMySeatDiscardEcho({
+    myHand: echoRes.updatedHand,
+    discards: river,
+    evt: { action: 'discard', seat: 2, tile: mjTile('zi', 1, 'auto-d'), nextTurn: 3, autoDiscard: false },
+    absToRelSeat: (abs) => (abs - 2 + 4) % 4,
+    sortHandFn: sortMahjongHand,
+  });
+  assert.equal(alreadyRemovedRes.didRemoveTile, false, 'Optimistically discarded 3k+1 hand must not double-remove');
+  assert.equal(alreadyRemovedRes.updatedHand.length, 13);
+
+  // (b) ClaimWindow includes mySeat yet client cannot Peng/Gang -> must auto-pass immediately
+  assert.equal(
+    shouldAutoPassServerClaimWindow({
+      evt: { hasClaimWindow: true, pendingClaimSeats: [0, 2] },
+      mySeat: 2,
+      canPeng: false,
+      canGang: false,
+    }),
+    true,
+    'Client listed in pendingClaimSeats without local claim must auto-pass to prevent 10.5s stall'
+  );
+  assert.equal(
+    shouldAutoPassServerClaimWindow({
+      evt: { hasClaimWindow: true, pendingClaimSeats: [0, 2] },
+      mySeat: 2,
+      canPeng: true,
+      canGang: false,
+    }),
+    false,
+    'Client able to Peng must NOT auto-pass'
+  );
+
+  // (c) Desync detection & bot win settlement guard
+  assert.equal(isMyHandCountDesynced({ handsCount: [13, 13, 13, 13] }, 0, 14), true, '14 local vs 13 server must flag desync');
+  assert.equal(isMyHandCountDesynced({ handsCount: [13, 13, 13, 13] }, 0, 13), false);
+  assert.equal(didMahjongWinSettle({ hasWon: false, showSettlement: false, dealingPhase: 'playing' }), false, 'Guarded win rejection must allow turn loop to continue');
+  assert.equal(didMahjongWinSettle({ hasWon: true, showSettlement: true, dealingPhase: 'settled' }), true);
+
+  // (d) Unexpected tile type must not throw in checkMahjongWinLocal or scoreMahjongHand
+  const malformedHand: any[] = [{ id: 'bad', type: 'unknown', value: 1, text: '?' }, ...tenpaiHand13];
+  assert.doesNotThrow(() => checkMahjongWinLocal(malformedHand));
+  assert.doesNotThrow(() => scoreMahjongHand(malformedHand, { hongzhongMode: true, discards: [], meldedTiles: [] }));
 }
 
 async function runAll() {
