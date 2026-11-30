@@ -1287,17 +1287,17 @@ func (bm *BookingManager) AdvanceCarriage(sceneMode, userID, playerName, avatar 
 	}
 
 	var releasedInfo map[string]interface{}
+	submittedAnyInCurrent := false
 	if prevCid := st.UserCurrentCarriageID[uKey]; prevCid != "" {
 		if prevCar, ok := st.Carriages[prevCid]; ok && prevCar != nil {
 			if prog, has := prevCar.PlayerProgress[userID]; has && prog.SelectedSeat != "" {
-				submittedAny := false
 				for _, tbl := range prevCar.Tables {
 					if sub, ok := tbl.SeatSubmissions[prog.SelectedSeat]; ok && sub.PlayerID == userID {
-						submittedAny = true
+						submittedAnyInCurrent = true
 						break
 					}
 				}
-				if !submittedAny {
+				if !submittedAnyInCurrent {
 					delete(prevCar.SeatOccupants, prog.SelectedSeat)
 					delete(prevCar.PlayerProgress, userID)
 					releasedInfo = map[string]interface{}{
@@ -1310,8 +1310,12 @@ func (bm *BookingManager) AdvanceCarriage(sceneMode, userID, playerName, avatar 
 		}
 	}
 
-	nextNum := curNum + 1
-	car := getOrAssignCarriageForUser(st, sceneMode, userID, "", nextNum, createFresh)
+	// 若尚未在当前车厢提交过任何牌桌，且用户点击「开设新空车组/车厢」，则在同场次(curNum)另起一个全新空车组，避免跳过当前车厢号
+	targetNum := curNum + 1
+	if createFresh && !submittedAnyInCurrent {
+		targetNum = curNum
+	}
+	car := getOrAssignCarriageForUser(st, sceneMode, userID, "", targetNum, createFresh)
 	bm.saveStoreLocked(st)
 
 	_ = playerName
@@ -1520,15 +1524,19 @@ func handleBookingWsMessage(ctx *HubContext, conn *WSConn, rawMap map[string]int
 	authErr := ""
 	finalUid := rawUid
 	ctx.Storage.WithDBRead(func(db *DatabaseSchema) {
-		if token != "" && rawUid != "" {
-			if prof := db.Profiles[rawUid]; prof != nil && prof.SessionToken != "" && safeTokenEqual(prof.SessionToken, token) && !prof.IsBanned {
+		if prof := db.Profiles[rawUid]; prof != nil {
+			if prof.IsBanned {
+				authErr = "该账号已被封禁，无法进入预约专列"
+				return
+			}
+			if token != "" && prof.SessionToken != "" && safeTokenEqual(prof.SessionToken, token) {
 				conn.authenticatedUserID = prof.ID
 				finalUid = prof.ID
 				return
 			}
-		}
-		if prof := db.Profiles[rawUid]; prof != nil && prof.Password != "" && conn.authenticatedUserID != rawUid {
-			authErr = "账号会话校验未通过，请重新登录或刷新重连"
+			if prof.Password != "" && conn.authenticatedUserID != rawUid {
+				authErr = "账号会话校验未通过，请重新登录或刷新重连"
+			}
 		}
 	})
 	if authErr != "" {

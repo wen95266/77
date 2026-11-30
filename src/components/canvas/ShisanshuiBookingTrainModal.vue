@@ -2,18 +2,28 @@
   <!-- Fullscreen Modal Overlay -->
   <div
     v-if="props.show"
-    class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md select-none overflow-y-auto"
+    class="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md select-none"
   >
     <!-- 1. 方位选座弹窗 (进入新车厢时，首先选定本节车厢的出战方位) -->
     <div
       v-if="props.modalType === 'select-seat'"
-      class="relative w-full max-w-2xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/60 shadow-[0_0_50px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col items-center animate-in fade-in zoom-in-95 duration-200"
+      class="relative w-full max-w-2xl max-h-[94%] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/60 shadow-[0_0_50px_rgba(245,158,11,0.3)] text-[#F5E8D0] flex flex-col items-center animate-in fade-in zoom-in-95 duration-200"
+      :class="props.isRotated90 ? 'p-3' : 'p-4 sm:p-6'"
     >
+      <button
+        type="button"
+        @click="$emit('close')"
+        class="absolute top-3 right-3 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/10 hover:bg-white/20 text-[#D8C7B5] hover:text-white flex items-center justify-center text-xs sm:text-sm cursor-pointer transition-all"
+        title="暂关选座窗"
+      >
+        ✕
+      </button>
+
       <!-- Ornate train header -->
-      <div class="flex items-center gap-2 mb-1">
-        <span class="text-3xl sm:text-4xl animate-bounce">🚂</span>
+      <div class="flex items-center gap-2 mb-1 pr-8">
+        <span :class="props.isRotated90 ? 'text-2xl' : 'text-3xl sm:text-4xl'" class="animate-bounce">🚂</span>
         <div class="text-center">
-          <h2 class="text-lg sm:text-2xl font-black text-amber-300 font-serif-title tracking-wide flex items-center justify-center gap-2 flex-wrap">
+          <h2 :class="props.isRotated90 ? 'text-base' : 'text-lg sm:text-2xl'" class="font-black text-amber-300 font-serif-title tracking-wide flex items-center justify-center gap-2 flex-wrap">
             <span>十三张预约专列 · 第 {{ props.carriage?.carriageNumber || 1 }} 节车厢</span>
             <span
               v-if="props.carriage?.groupIndex && props.carriage.groupIndex > 1"
@@ -29,22 +39,29 @@
       </div>
 
       <!-- Description Banner -->
-      <div class="w-full my-3 px-3.5 py-2.5 rounded-2xl bg-amber-950/40 border border-amber-500/30 text-center space-y-1">
+      <div
+        class="w-full rounded-2xl bg-amber-950/40 border border-amber-500/30 text-center space-y-0.5 shrink-0"
+        :class="props.isRotated90 ? 'my-1.5 px-3 py-1.5' : 'my-3 px-3.5 py-2.5'"
+      >
         <p class="text-xs sm:text-sm text-amber-100 font-medium">
           请选择您在第 <span class="text-amber-300 font-bold font-mono">{{ props.carriage?.carriageNumber || 1 }}</span> 节车厢的固定出战位置
         </p>
         <p class="text-[10px] sm:text-xs text-stone-400">
-          本节车厢 10 桌各方位手牌已由预发牌库提前备好；选定位置即分配对应全部手牌，已入座方位将显示<span class="text-red-300 font-bold">「已有玩家」</span>，每日 <span class="text-amber-300 font-bold font-mono">06:00</span> 统一比水结算！
+          本节车厢 10 桌各方位手牌已由预发牌库提前备好；选定方位即立即发牌入桌，已入座方位将显示<span class="text-red-300 font-bold">「已有玩家」</span>。
         </p>
       </div>
 
-      <!-- All seats full rollover prompt -->
+      <!-- All seats full or 4-player carriage already started rollover prompt -->
       <div
-        v-if="!hasAnyAvailableSeat"
-        class="w-full mb-2.5 px-3.5 py-2.5 rounded-2xl bg-red-950/50 border border-red-400/50 flex flex-wrap items-center justify-between gap-2"
+        v-if="!hasAnyAvailableSeat || isFourCarriageLockedByOthers"
+        class="w-full mb-2 px-3 py-2 rounded-2xl bg-red-950/55 border border-red-400/50 flex flex-wrap items-center justify-between gap-2 shrink-0"
       >
         <span class="text-xs text-red-200 font-bold">
-          ⚠️ 本节车组全部坐席均已有玩家入座，请切换至同场次下一空车组！
+          {{
+            !hasAnyAvailableSeat
+              ? '⚠️ 本节车组全部坐席均已有玩家入座，请切换至同场次下一空车组！'
+              : '⚠️ 本节四人预约车组已有牌友封牌开局（不可中途入座），请开设同场次新空车组！'
+          }}
         </span>
         <button
           type="button"
@@ -58,25 +75,28 @@
 
       <!-- Seat Grid (4 seats or 8 seats) -->
       <div
-        class="w-full grid gap-2.5 sm:gap-3.5 my-2"
-        :class="isEight ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'"
+        class="w-full grid"
+        :class="props.isRotated90 ? 'grid-cols-4 gap-2 my-1.5' : 'grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 my-2'"
       >
         <button
           v-for="seat in seatsList"
           :key="seat"
           type="button"
-          :disabled="isSeatTakenByOther(seat) || Boolean(props.isSyncing)"
+          :disabled="isSeatTakenByOther(seat) || isFourCarriageLockedByOthers || Boolean(props.isSyncing)"
           @click="onChooseSeat(seat)"
-          class="group relative flex flex-col items-center justify-between p-3 sm:p-4 rounded-2xl border-2 transition-all duration-200 text-center overflow-hidden"
-          :class="isSeatTakenByOther(seat)
-            ? 'bg-stone-900/85 border-red-700/60 opacity-80 cursor-not-allowed'
-            : isSeatOwnedByMe(seat)
-              ? 'bg-gradient-to-b from-emerald-950/90 to-[#1A2E22] border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.35)] cursor-pointer active:scale-95'
-              : 'bg-gradient-to-b from-[#3A2215]/90 to-[#1F120A]/95 hover:from-[#502E1C] hover:to-[#2F1A0E] border-amber-500/40 hover:border-amber-400 shadow-lg hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] cursor-pointer active:scale-95'"
+          class="group relative flex flex-col items-center justify-between rounded-2xl border-2 transition-all duration-200 text-center overflow-hidden"
+          :class="[
+            props.isRotated90 ? 'p-2' : 'p-3 sm:p-4',
+            (isSeatTakenByOther(seat) || isFourCarriageLockedByOthers)
+              ? 'bg-stone-900/85 border-red-700/60 opacity-80 cursor-not-allowed'
+              : isSeatOwnedByMe(seat)
+                ? 'bg-gradient-to-b from-emerald-950/90 to-[#1A2E22] border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.35)] cursor-pointer active:scale-95'
+                : 'bg-gradient-to-b from-[#3A2215]/90 to-[#1F120A]/95 hover:from-[#502E1C] hover:to-[#2F1A0E] border-amber-500/40 hover:border-amber-400 shadow-lg hover:shadow-[0_0_20px_rgba(245,158,11,0.4)] cursor-pointer active:scale-95'
+          ]"
         >
           <!-- 席位占用角标 -->
           <span
-            class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold tracking-tight"
+            class="absolute top-1 left-1 px-1.5 py-0.2 rounded text-[9px] font-bold tracking-tight"
             :class="isSeatTakenByOther(seat)
               ? 'bg-red-600/80 text-white border border-red-400/50'
               : isSeatOwnedByMe(seat)
@@ -85,23 +105,26 @@
           >
             {{ isSeatTakenByOther(seat) ? '已有玩家' : isSeatOwnedByMe(seat) ? '我的坐席' : '空位可选' }}
           </span>
-          <div class="absolute top-1.5 right-1.5 text-xs opacity-75 group-hover:scale-125 transition-transform">
+          <div class="absolute top-1 right-1.5 text-xs opacity-75 group-hover:scale-125 transition-transform">
             {{ getSeatInfo(seat).icon }}
           </div>
           <div
-            class="text-2xl sm:text-3xl font-black font-serif-title mt-3"
-            :class="isSeatTakenByOther(seat) ? 'text-stone-300' : isSeatOwnedByMe(seat) ? 'text-emerald-300' : 'text-amber-300 group-hover:text-yellow-200'"
+            :class="[
+              props.isRotated90 ? 'text-lg mt-3' : 'text-2xl sm:text-3xl mt-3',
+              isSeatTakenByOther(seat) ? 'text-stone-300' : isSeatOwnedByMe(seat) ? 'text-emerald-300' : 'text-amber-300 group-hover:text-yellow-200'
+            ]"
+            class="font-black font-serif-title"
           >
             【{{ seat }}位】
           </div>
-          <div class="text-xs font-bold text-amber-200/90 mt-1">
+          <div class="text-[11px] sm:text-xs font-bold text-amber-200/90 mt-0.5">
             {{ getSeatInfo(seat).title }}
           </div>
 
           <!-- 实时占座状态 -->
           <div
             v-if="getSeatOccupant(seat)"
-            class="mt-1 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold truncate max-w-full"
+            class="mt-1 px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold truncate max-w-full"
             :class="isSeatOwnedByMe(seat) ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40' : 'bg-red-950/80 text-red-200 border border-red-500/40'"
           >
             {{ isSeatTakenByOther(seat) ? '已有玩家 · ' : '' }}{{ getSeatOccupant(seat)?.avatar || '👤' }} {{ getSeatOccupant(seat)?.playerName }} ({{ getSeatOccupant(seat)?.submittedCount || 0 }}/10)
@@ -111,20 +134,20 @@
           </div>
 
           <div
-            class="mt-2 w-full py-1 rounded-xl text-[11px] font-bold transition-colors"
-            :class="isSeatTakenByOther(seat)
+            class="mt-1.5 w-full py-1 rounded-xl text-[10px] sm:text-[11px] font-bold transition-colors"
+            :class="(isSeatTakenByOther(seat) || isFourCarriageLockedByOthers)
               ? 'bg-red-950/75 text-red-300 border border-red-700/40'
               : isSeatOwnedByMe(seat)
                 ? 'bg-emerald-500 text-black'
                 : 'bg-amber-500/20 group-hover:bg-amber-400 group-hover:text-black text-amber-300'"
           >
-            {{ isSeatTakenByOther(seat) ? '已有玩家 · 请选空位' : isSeatOwnedByMe(seat) ? '继续此席出战 →' : '选此位置 · 分配手牌 →' }}
+            {{ isSeatTakenByOther(seat) ? '已有玩家 · 请选空位' : isFourCarriageLockedByOthers ? '本车组已开局锁定' : isSeatOwnedByMe(seat) ? '继续此席出战 →' : '选此位置 · 立即发牌 →' }}
           </div>
         </button>
       </div>
 
       <!-- Bottom Hint -->
-      <div class="w-full mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400 pt-2 border-t border-white/10">
+      <div class="w-full mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400 pt-2 border-t border-white/10 shrink-0">
         <span class="flex items-center gap-1">
           <span>⏱️ 距离结算还有:</span>
           <span class="text-amber-300 font-mono font-bold">{{ props.countdownText }}</span>
@@ -136,7 +159,7 @@
             @click="$emit('new-carriage')"
             class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 font-bold transition-colors cursor-pointer disabled:opacity-50"
           >
-            🆕 开设新节空车厢
+            🆕 开设新空车组
           </button>
           <button
             type="button"
@@ -152,7 +175,7 @@
     <!-- 2. 封牌提交成功弹窗 (继续挑战下一桌 / 查看概况) -->
     <div
       v-else-if="props.modalType === 'submission-success'"
-      class="relative w-full max-w-xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-emerald-500/70 shadow-[0_0_50px_rgba(16,185,129,0.3)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col items-center animate-in fade-in zoom-in-95 duration-200"
+      class="relative w-full max-w-xl max-h-[94%] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-emerald-500/70 shadow-[0_0_50px_rgba(16,185,129,0.3)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col items-center animate-in fade-in zoom-in-95 duration-200"
     >
       <div class="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-3xl shadow-[0_0_20px_rgba(16,185,129,0.5)] mb-2 animate-bounce">
         ✅
@@ -268,7 +291,7 @@
     <!-- 3. 车厢 10 桌总览与 06:00 结算中心 -->
     <div
       v-else-if="props.modalType === 'carriage-overview'"
-      class="relative w-full max-w-3xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/60 shadow-[0_0_50px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
+      class="relative w-full max-w-3xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/60 shadow-[0_0_50px_rgba(245,158,11,0.3)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col max-h-[94%] animate-in fade-in zoom-in-95 duration-200"
     >
       <!-- Close button -->
       <button
@@ -341,7 +364,10 @@
 
       <!-- View A: Current Carriage 10 Tables Grid -->
       <div v-if="carriageViewTab === 'current'" class="flex-1 overflow-y-auto my-2 pr-1 space-y-2">
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div
+          class="grid gap-2"
+          :class="props.isRotated90 ? 'grid-cols-5' : 'grid-cols-2 sm:grid-cols-5'"
+        >
           <div
             v-for="table in props.carriage?.tables"
             :key="table.tableIndex"
@@ -555,7 +581,7 @@
     <!-- 4. 模拟测算 / 每日06:00正式结算战报弹窗 -->
     <div
       v-else-if="props.modalType === 'settlement-result'"
-      class="relative w-full max-w-2xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.4)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200"
+      class="relative w-full max-w-2xl rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.4)] p-4 sm:p-6 text-[#F5E8D0] flex flex-col max-h-[94%] animate-in fade-in zoom-in-95 duration-200"
     >
       <button
         type="button"
@@ -651,9 +677,9 @@
     <!-- 5. 牌桌手牌复盘弹窗 (点击 10 桌看板任意已提交牌桌触发) -->
     <div
       v-if="inspectingTable"
-      class="fixed inset-0 z-60 flex items-center justify-center p-3 bg-black/85 backdrop-blur-lg select-none"
+      class="fixed inset-0 z-[80] flex items-center justify-center p-3 bg-black/85 backdrop-blur-lg select-none"
     >
-      <div class="relative w-full max-w-lg rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.5)] p-4 sm:p-5 text-[#F5E8D0] flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+      <div class="relative w-full max-w-lg rounded-3xl bg-gradient-to-b from-[#2A1810] via-[#1A0E08] to-black border-2 border-amber-500/70 shadow-[0_0_50px_rgba(245,158,11,0.5)] p-4 sm:p-5 text-[#F5E8D0] flex flex-col max-h-[94%] animate-in fade-in zoom-in-95 duration-150">
         <button
           type="button"
           @click="inspectingTable = null"
@@ -812,6 +838,7 @@ const props = defineProps<{
   settlementHistory?: BookingSettlementRecord[];
   isSyncing?: boolean;
   currentUserId?: string;
+  isRotated90?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -858,6 +885,13 @@ const hasAnyAvailableSeat = computed(() => {
   return seatsList.value.some((seat) => !isSeatTakenByOther(seat));
 });
 
+const isFourCarriageLockedByOthers = computed(() => {
+  if (isEight.value) return false;
+  if (!props.carriage || props.carriage.selectedSeat) return false;
+  const hasStartedSubmissions = occupantsList.value.some((o) => (o.submittedCount || 0) > 0);
+  return hasStartedSubmissions;
+});
+
 const completedTablesCount = computed(() => {
   if (!props.carriage) return 0;
   return props.carriage.tables.filter((t) => t.isSubmitted).length;
@@ -891,7 +925,7 @@ function isSeatTakenByOther(seat: string): boolean {
 }
 
 function onChooseSeat(seat: BookingSeat) {
-  if (isSeatTakenByOther(seat) || props.isSyncing) return;
+  if (isSeatTakenByOther(seat) || isFourCarriageLockedByOthers.value || props.isSyncing) return;
   emit('select-seat', seat);
 }
 
